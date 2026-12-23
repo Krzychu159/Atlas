@@ -6,7 +6,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { RefreshCw, Search } from "lucide-react";
 import { PaymentsList } from "@/app/components/payments/PaymentsList";
 import { PaymentPagination } from "@/app/components/payments/PaymentPagination";
-import { PaymentActionConfirmModal, trainerIssueReceiptCopy } from "@/app/components/payments/PaymentActionConfirmModal";
+import { PaymentActionConfirmModal, trainerIssueReceiptCopy, trainerReceiptReminderCopy } from "@/app/components/payments/PaymentActionConfirmModal";
 import { PaymentReasonModal } from "@/app/components/payments/PaymentReasonModal";
 import { Button } from "@/app/components/ui/button";
 import { Input } from "@/app/components/ui/input";
@@ -16,6 +16,7 @@ import { paymentMethodOptions, type ClientPayment } from "@/app/lib/owner/billin
 import { confirmTrainerPortalPayment, getTrainerPortalPendingPayments, getTrainerPortalPendingReceipts, issueTrainerPortalPaymentReceipt, rejectTrainerPortalPayment } from "@/app/lib/trainer/portal";
 import { ApiError } from "@/app/lib/backend";
 import { trainerPaymentError } from "@/app/lib/trainer/payment-errors";
+import { needsTrainerPaymentReceipt } from "@/app/lib/trainer/payment-receipts";
 import { useClientPaymentRevision, usePaymentDateCorrectionRevision } from "@/app/lib/session-corrections";
 
 const PAGE_SIZE = 10;
@@ -46,7 +47,8 @@ export default function TrainerPaymentsPage() {
   const [method, setMethod] = useState("all");
   const [sort, setSort] = useState("newest");
   const [page, setPage] = useState(1);
-  const [action, setAction] = useState<{ type: "confirm" | "reject" | "issueReceipt"; payment: ClientPayment } | null>(null);
+  const [action, setAction] = useState<{ type: "confirm" | "reject" | "issueReceipt" | "receiptReminder"; payment: ClientPayment } | null>(null);
+  const [actionError, setActionError] = useState<string | null>(null);
   const [reason, setReason] = useState("");
   const [processingId, setProcessingId] = useState<number | null>(null);
   const submitting = useRef(false);
@@ -104,27 +106,45 @@ export default function TrainerPaymentsPage() {
     if (isLoading || !action || submitting.current || (action.type === "confirm" && action.payment.canConfirm !== true)) return;
     submitting.current = true;
     setProcessingId(action.payment.id);
+    setActionError(null);
+    const receiptAction = action.type === "issueReceipt" || action.type === "receiptReminder";
     try {
-      if (action.type === "issueReceipt") {
+      let confirmedPayment: ClientPayment | null = null;
+      if (receiptAction) {
         await issueTrainerPortalPaymentReceipt(action.payment.id);
         if (!mounted.current) return;
         setResult((current) => current && { ...current, receipts: current.receipts.filter((item) => item.id !== action.payment.id) });
         showAppSuccess("Paragon został oznaczony jako wystawiony.");
       } else {
-        if (action.type === "confirm") await confirmTrainerPortalPayment(action.payment.id);
-        else await rejectTrainerPortalPayment(action.payment.id, reason.trim());
+        if (action.type === "confirm") {
+          confirmedPayment = await confirmTrainerPortalPayment(action.payment.id);
+        } else await rejectTrainerPortalPayment(action.payment.id, reason.trim());
         notifyClientPaymentChanged(action.payment.clientId);
         if (!mounted.current) return;
+        if (confirmedPayment) {
+          const updatedPayment = confirmedPayment;
+          setResult((current) => current && {
+            ...current,
+            pending: current.pending.filter((item) => item.id !== updatedPayment.id),
+            receipts: [
+              ...current.receipts.filter((item) => item.id !== updatedPayment.id),
+              ...(needsTrainerPaymentReceipt(updatedPayment) ? [updatedPayment] : []),
+            ],
+          });
+        }
         showAppSuccess(action.type === "confirm" ? "Wpłata została potwierdzona." : "Wpłata została odrzucona.");
       }
-      setAction(null);
+      setAction(confirmedPayment && needsTrainerPaymentReceipt(confirmedPayment)
+        ? { type: "receiptReminder", payment: confirmedPayment }
+        : null);
       setReason("");
     } catch (error) {
       if (!mounted.current) return;
-      const message = trainerPaymentError(error, action.type === "issueReceipt" ? "Nie udało się oznaczyć paragonu." : "Nie udało się zapisać zmiany wpłaty. Spróbuj ponownie.");
+      const message = trainerPaymentError(error, receiptAction ? "Nie udało się oznaczyć paragonu." : "Nie udało się zapisać zmiany wpłaty. Spróbuj ponownie.");
+      setActionError(message);
       showAppError(new Error(message), message);
-      if (error instanceof ApiError && (action.type === "issueReceipt" ? [400, 403, 404, 409] : [403, 404, 409]).includes(error.status)) {
-        setAction(null);
+      if (error instanceof ApiError && (receiptAction ? [400, 403, 404, 409] : [403, 404, 409]).includes(error.status)) {
+        if (action.type !== "receiptReminder") setAction(null);
         setReloadCount((value) => value + 1);
       }
     } finally {
@@ -136,6 +156,7 @@ export default function TrainerPaymentsPage() {
   function closeAction() {
     if (submitting.current) return;
     setAction(null);
+    setActionError(null);
     setReason("");
   }
 
@@ -175,6 +196,7 @@ export default function TrainerPaymentsPage() {
       </section>
       {action?.type === "confirm" ? <PaymentActionConfirmModal payment={action.payment} title="Potwierdzić wpłatę?" description="Potwierdź, jeśli wpłata rzeczywiście dotarła. Zostanie uwzględniona w rozliczeniu klienta." confirmLabel="Potwierdź wpłatę" processing={processingId !== null} onClose={closeAction} onConfirm={() => void submitAction()} /> : null}
       {action?.type === "issueReceipt" ? <PaymentActionConfirmModal payment={action.payment} {...trainerIssueReceiptCopy} processing={processingId !== null} onClose={closeAction} onConfirm={() => void submitAction()} /> : null}
+      {action?.type === "receiptReminder" ? <PaymentActionConfirmModal payment={action.payment} {...trainerReceiptReminderCopy} error={actionError} processing={isLoading || processingId !== null} onClose={closeAction} onConfirm={() => void submitAction()} /> : null}
       {action?.type === "reject" ? <PaymentReasonModal payment={action.payment} title="Odrzucić wpłatę?" description="Odrzucona wpłata pozostanie w historii klienta." reasonLabel="Powód odrzucenia (opcjonalnie)" reason={reason} placeholder="Np. wpłata nie dotarła" confirmLabel="Odrzuć wpłatę" processing={processingId !== null} action="reject" onReasonChange={setReason} onClose={closeAction} onConfirm={() => void submitAction()} /> : null}
     </div>
   );

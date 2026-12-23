@@ -13,6 +13,8 @@ type PaymentActionConfirmModalProps = {
   title: string;
   description: string;
   confirmLabel: string;
+  cancelLabel?: string;
+  error?: string | null;
   processing: boolean;
   tone?: ConfirmTone;
   icon?: "confirm" | "receipt" | "reverse";
@@ -28,11 +30,22 @@ export const trainerIssueReceiptCopy = {
   icon: "receipt" as const,
 };
 
+export const trainerReceiptReminderCopy = {
+  title: "Czy paragon został wystawiony?",
+  description:
+    "Wpłata jest zapisana. Wystaw paragon na kasie i oznacz go tutaj. Możesz też wrócić do tego później w historii wpłat.",
+  confirmLabel: "Oznacz jako wystawiony",
+  cancelLabel: "Zrobię to później",
+  icon: "receipt" as const,
+};
+
 export function PaymentActionConfirmModal({
   payment,
   title,
   description,
   confirmLabel,
+  cancelLabel = "Anuluj",
+  error,
   processing,
   tone = "primary",
   icon = "confirm",
@@ -64,6 +77,12 @@ export function PaymentActionConfirmModal({
           </p>
         </div>
 
+        {error ? (
+          <p role="alert" className="mx-5 mt-3 text-sm text-error-light md:mx-6">
+            {error}
+          </p>
+        ) : null}
+
         {tone === "danger" ? (
           <div className="mx-5 mt-3 flex gap-2 rounded-[var(--radius-lg)] bg-error-container/25 px-4 py-3 text-sm text-error-light md:mx-6">
             <AlertTriangle size={16} className="mt-0.5 shrink-0" />
@@ -73,7 +92,7 @@ export function PaymentActionConfirmModal({
 
         <ModalFooter className="mt-5">
           <Button variant="secondary" onClick={onClose} disabled={processing}>
-            Anuluj
+            {cancelLabel}
           </Button>
           <Button
             variant={tone === "danger" ? "danger" : "primary"}

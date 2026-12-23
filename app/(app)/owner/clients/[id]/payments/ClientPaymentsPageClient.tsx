@@ -24,7 +24,7 @@ import { Tooltip } from "@/app/components/ui/tooltip";
 import {
   profilePrimaryActionClassName,
 } from "@/app/components/ui/profile-hero";
-import { PaymentActionConfirmModal, trainerIssueReceiptCopy } from "@/app/components/payments/PaymentActionConfirmModal";
+import { PaymentActionConfirmModal, trainerIssueReceiptCopy, trainerReceiptReminderCopy } from "@/app/components/payments/PaymentActionConfirmModal";
 import { PaymentEntryModal } from "@/app/components/payments/PaymentEntryModal";
 import { PaymentPagination } from "@/app/components/payments/PaymentPagination";
 import { PaymentsList } from "@/app/components/payments/PaymentsList";
@@ -85,6 +85,7 @@ import {
 } from "@/app/lib/trainer/portal";
 import { getTrainerPackages } from "@/app/lib/trainer/packages";
 import { trainerPaymentError } from "@/app/lib/trainer/payment-errors";
+import { needsTrainerPaymentReceipt } from "@/app/lib/trainer/payment-receipts";
 import { trainerPortalClientToClient } from "@/app/lib/trainer/portal-mappers";
 import ClientPackagesSection from "../components/ClientPackagesSection";
 import ClientPeriodPackagesSection from "../components/ClientPeriodPackagesSection";
@@ -150,6 +151,10 @@ export default function ClientPaymentsPageClient({
     null,
   );
   const [isPaymentModalOpen, setIsPaymentModalOpen] = useState(false);
+  const [receiptReminder, setReceiptReminder] = useState<{
+    payment: ClientPayment;
+    error: string | null;
+  } | null>(null);
   const [paymentToReverse, setPaymentToReverse] =
     useState<ClientPayment | null>(null);
   const [paymentAction, setPaymentAction] = useState<{
@@ -595,8 +600,16 @@ export default function ClientPaymentsPageClient({
       setPaymentNote("");
       setIsPaymentModalOpen(false);
       paymentIntent.current = null;
-      if (basePath === "/trainer") await refreshTrainerBilling(clientId);
-      else await loadClientPayments(clientId);
+      if (basePath === "/trainer") {
+        await refreshTrainerBilling(clientId);
+        if (
+          mounted.current &&
+          !outcome.recovered &&
+          needsTrainerPaymentReceipt(outcome.payment)
+        ) {
+          setReceiptReminder({ payment: outcome.payment, error: null });
+        }
+      } else await loadClientPayments(clientId);
     } catch (err) {
       showOwnerError(basePath === "/trainer" ? new Error(trainerPaymentError(err, "Nie udało się zapisać zmian. Spróbuj ponownie.")) : err, "Nie udało się dodać wpłaty.", {
         id: "owner-client-payment-create-error",
@@ -631,11 +644,9 @@ export default function ClientPaymentsPageClient({
     mutationLock.current = true;
     try {
       setProcessingPaymentId(payment.id);
-      if (basePath === "/trainer") {
-        await confirmTrainerPortalPayment(payment.id);
-      } else {
-        await confirmClientPayment(payment.id);
-      }
+      const confirmedPayment = basePath === "/trainer"
+        ? await confirmTrainerPortalPayment(payment.id)
+        : await confirmClientPayment(payment.id);
       notifyClientPaymentChanged(payment.clientId);
       void refreshLinkedEnrollment();
       showOwnerSuccess("Wpłata została potwierdzona.", {
@@ -643,6 +654,7 @@ export default function ClientPaymentsPageClient({
       });
       if (basePath === "/trainer") await refreshTrainerBilling(clientId);
       else await loadClientPayments(clientId);
+      return confirmedPayment;
     } catch (err) {
       showOwnerError(basePath === "/trainer" ? new Error(trainerPaymentError(err, "Nie udało się zapisać zmian. Spróbuj ponownie.")) : err, "Nie udało się potwierdzić wpłaty.", {
         id: `owner-client-payment-confirm-error-${payment.id}`,
@@ -665,14 +677,18 @@ export default function ClientPaymentsPageClient({
     mutationLock.current = true;
     try {
       setProcessingPaymentId(payment.id);
+      setReceiptReminder((current) => current?.payment.id === payment.id ? { ...current, error: null } : current);
       const updated = await request(payment.id);
       if (!mounted.current) return;
       setClientPayments((current) => current.map((item) => item.id === updated.id ? { ...item, ...updated } : item));
+      setReceiptReminder((current) => current?.payment.id === updated.id ? null : current);
       showOwnerSuccess(successMessage, {
         id: `trainer-client-payment-receipt-${payment.id}`,
       });
     } catch (err) {
-      showOwnerError(new Error(trainerPaymentError(err, fallback)), fallback, {
+      const message = trainerPaymentError(err, fallback);
+      setReceiptReminder((current) => current?.payment.id === payment.id ? { ...current, error: message } : current);
+      showOwnerError(new Error(message), fallback, {
         id: `trainer-client-payment-receipt-error-${payment.id}`,
       });
       if (err instanceof ApiError && [400, 403, 404, 409].includes(err.status)) void refreshTrainerBilling(clientId);
@@ -980,6 +996,16 @@ export default function ClientPaymentsPageClient({
         onClose={() => { if (!mutationLock.current && !paymentIntent.current?.unresolved) { paymentIntent.current = null; setIsPaymentModalOpen(false); } }}
         onSubmit={handleCreatePayment}
       />
+      {receiptReminder ? (
+        <PaymentActionConfirmModal
+          payment={receiptReminder.payment}
+          {...trainerReceiptReminderCopy}
+          error={receiptReminder.error}
+          processing={isSaving || isLoading || processingPaymentId !== null}
+          onClose={() => { if (!mutationLock.current) setReceiptReminder(null); }}
+          onConfirm={() => void handleIssueReceipt(receiptReminder.payment)}
+        />
+      ) : null}
       {basePath === "/owner" ? <RefundConfirmationModal refund={refundToConfirm} submitting={isConfirmingRefund} onClose={() => setRefundToConfirm(null)} onConfirm={handleConfirmRefund} /> : null}
 
       {paymentAction ? (
@@ -990,7 +1016,10 @@ export default function ClientPaymentsPageClient({
           onClose={() => { if (!mutationLock.current) setPaymentAction(null); }}
           onConfirm={async () => {
             if (paymentAction.type === "confirm") {
-              await handleConfirmPayment(paymentAction.payment);
+              const confirmedPayment = await handleConfirmPayment(paymentAction.payment);
+              if (basePath === "/trainer" && mounted.current && confirmedPayment && needsTrainerPaymentReceipt(confirmedPayment)) {
+                setReceiptReminder({ payment: confirmedPayment, error: null });
+              }
             }
             if (paymentAction.type === "issueReceipt") {
               await handleIssueReceipt(paymentAction.payment);
