@@ -1,7 +1,7 @@
 "use client";
 
 import type { CSSProperties } from "react";
-import { LoaderCircle, MapPin, UserRound, UsersRound } from "lucide-react";
+import { LoaderCircle, MapPin, Phone, UserRound, UsersRound } from "lucide-react";
 import { getSessionCategoryColor, getSessionOutlookColor } from "@/app/lib/calendar/outlook-colors";
 import { groupSeatsLabel, isConsultationSession, isGroupTraining } from "@/app/lib/group-sessions";
 import { formatTime } from "../date-utils";
@@ -61,6 +61,7 @@ export function describeSession(session: CalendarSession) {
     secondary,
     session.trainerFullName ? `trener ${session.trainerFullName}` : null,
     session.locationName,
+    isConsultationSession(session) && session.lead?.phoneNumber ? `tel. ${session.lead.phoneNumber}` : null,
     getSessionStatusLabel(session.status),
     isGroupTraining(session) && session.isFullyBooked === true ? "brak miejsc" : null,
   ]
@@ -86,6 +87,7 @@ export default function SessionBlock<TSession extends CalendarSession>({
   const cancelled = isCancelledSession(session);
   const group = isGroupTraining(session);
   const consultation = isConsultationSession(session);
+  const contactPhone = consultation ? session.lead?.phoneNumber : null;
   const { primary, secondary } = getSessionHeadline(session);
   const trainer = shortPersonName(session.trainerFullName);
   const extraParticipants = !group && !consultation && (session.participantsCount ?? 0) > 1 ? session.participantsCount : null;
@@ -161,7 +163,7 @@ export default function SessionBlock<TSession extends CalendarSession>({
             <span className="min-w-0 truncate text-[11px] leading-4 text-on-surface-variant">{secondary}</span>
           ) : null}
           <span className="mt-auto flex min-w-0 items-center gap-x-2.5 pt-0.5 text-[11px] leading-4 text-on-surface-variant">
-            {trainer ? (
+            {contactPhone ? <span className="flex min-w-0 items-center gap-1 font-semibold text-on-surface"><Phone size={11} aria-hidden="true" className="shrink-0" /><span className="truncate">{contactPhone}</span></span> : trainer ? (
               <span className="flex min-w-0 items-center gap-1">
                 <UserRound size={11} aria-hidden="true" className="shrink-0 opacity-70" />
                 <span className="truncate">{trainer}</span>

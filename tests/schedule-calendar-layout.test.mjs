@@ -42,9 +42,9 @@ test("overlapping sessions share the width side by side and reuse freed columns"
   assert.equal(byId[5].columns, 1, "a later, separate session uses the full width");
 });
 
-test("hour range widens to fit early and late sessions and clips sessions crossing midnight", () => {
-  assert.deepEqual(plain(api.getHourRange([], [day])), { startHour: 7, endHour: 21 });
-  assert.deepEqual(plain(api.getHourRange([session(1, at(5, 30), at(6, 30)), session(2, at(21), at(22, 15))], [day])), { startHour: 5, endHour: 23 });
+test("the 07:00–24:00 range widens for early sessions and clips sessions crossing midnight", () => {
+  assert.deepEqual(plain(api.getHourRange([], [day])), { startHour: 7, endHour: 24 });
+  assert.deepEqual(plain(api.getHourRange([session(1, at(5, 30), at(6, 30)), session(2, at(21), at(22, 15))], [day])), { startHour: 5, endHour: 24 });
   const overnight = session(3, at(23), at(1, 0, 1));
   assert.deepEqual(plain(api.getHourRange([overnight], [day])), { startHour: 7, endHour: 24 });
   const [item] = api.layoutDay([overnight], day, 7);

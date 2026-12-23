@@ -7,6 +7,9 @@ import SessionAccordion from "@/app/components/schedule/SessionAccordion";
 import { groupSeatsLabel, isConsultationSession, isGroupTraining } from "@/app/lib/group-sessions";
 import { userTrainingType, getSessionTrainingTypeValue } from "@/app/lib/user-messages";
 import GroupSessionDetails from "@/app/components/schedule/GroupSessionDetails";
+import LeadPicker from "@/app/components/leads/LeadPicker";
+import SessionLeadContact from "@/app/components/leads/SessionLeadContact";
+import type { SessionLead } from "@/app/lib/owner/leads";
 import BookingThresholdField from "@/app/components/schedule/BookingThresholdField";
 import { NativeDateInput } from "@/app/components/ui/native-date-input";
 
@@ -62,6 +65,7 @@ export default function SessionEditorModal({
   clients,
   loadClientOptions,
   defaultTrainerId,
+  defaultLead,
   trainerAccess = false,
   allowPublicSessions = false,
   allowRecurringSessions = false,
@@ -87,6 +91,7 @@ export default function SessionEditorModal({
   clients: Client[];
   loadClientOptions?: (search: string, page: number, locationId: number, signal: AbortSignal) => Promise<{ items: Client[]; totalCount: number; totalPages: number }>;
   defaultTrainerId?: number | null;
+  defaultLead?: SessionLead | null;
   trainerAccess?: boolean;
   allowPublicSessions?: boolean;
   allowRecurringSessions?: boolean;
@@ -113,6 +118,10 @@ export default function SessionEditorModal({
       locations,
       defaultTrainerId,
     });
+    if (!session && defaultLead && !trainerAccess) {
+      initial.plannedSessionType = "Consultation";
+      initial.leadId = String(defaultLead.id);
+    }
     return ownerCorrection ? { ...initial, correctionMode: correctionAllowsParticipants ? "participants" : "details" } : initial;
   };
   const [values, setValues] = useState<SessionFormValues>(getInitialValues);
@@ -179,7 +188,7 @@ export default function SessionEditorModal({
   // A trainer's series may contain only individual and semi sessions.
   const trainerSeries = trainerAccess && allowRecurringSessions && !session && repeat;
   const allTypeOptions = sessionTypeOptions.some(option => option.value === values.plannedSessionType) ? sessionTypeOptions : [...sessionTypeOptions, { value: values.plannedSessionType, label: userTrainingType(values.plannedSessionType, "Obecny rodzaj zajęć") }];
-  const typeOptions = trainerSeries ? allTypeOptions.filter(option => option.value !== "Group") : allTypeOptions;
+  const typeOptions = values.leadId ? allTypeOptions.filter(option => option.value === "Consultation") : trainerSeries ? allTypeOptions.filter(option => option.value !== "Group") : allTypeOptions;
   const trainerOptions = trainers.map((trainer) => ({
     value: String(trainer.id),
     label: trainer.fullName || `${trainer.firstName} ${trainer.lastName}`,
@@ -257,6 +266,7 @@ export default function SessionEditorModal({
   }
 
   function updateSessionType(value: string) {
+    if (values.leadId && value !== "Consultation") return;
     setValues(current => isConsultationForm({ plannedSessionType: value })
       // A consultation has no clients: clear the selection so nothing is booked by accident.
       ? { ...current, plannedSessionType: value, isPubliclyBookable: false, participantIds: [], participantsEdited: Boolean(session?.participants?.length) || current.participantsEdited }
@@ -369,7 +379,7 @@ export default function SessionEditorModal({
           {readOnly ? <p className="mt-4 text-sm text-on-surface-variant">Te zajęcia są dostępne tylko do podglądu.</p> : null}
           {consultationForm ? <div className="mt-4 rounded-[var(--radius-lg)] bg-surface-container-low px-4 py-3 text-sm">
             <span className="mr-2 rounded-full bg-primary/15 px-3 py-1 font-semibold text-primary-light">Konsultacja</span>
-            <span className="text-on-surface-variant">Czas pracy trenera bez przypisanego klienta. Wlicza się do rozliczenia trenera, nie zużywa wejść z pakietów i nie zmienia sald klientów.</span>
+            <span className="text-on-surface-variant">Konsultacja wlicza się do czasu pracy trenera. Możesz przypisać do niej leada.</span>
             {droppedParticipants > 0 ? <p role="alert" className="mt-2 text-warning-light">Po zapisaniu z zajęć zostaną usunięci uczestnicy ({droppedParticipants}).</p> : null}
           </div> : null}
           {isGroupForm ? <div className="mt-4 flex flex-wrap items-center gap-2 text-sm">
@@ -463,6 +473,10 @@ export default function SessionEditorModal({
               <CustomSelect value={values.plannedSessionType} options={typeOptions} onChange={updateSessionType} />
             </Field>
           </fieldset>
+          {consultationForm ? trainerAccess ? <>
+            <SessionLeadContact lead={session?.lead} trainerAccess />
+            {session?.leadId || session?.lead ? <p className="mt-2 text-sm text-on-surface-muted">Leada przypisanego do konsultacji może zmienić właściciel studia.</p> : null}
+          </> : <LeadPicker value={values.leadId ?? ""} initialLead={session?.lead ?? defaultLead} disabled={isSaving || readOnly || detailsLocked} onChange={value => updateValue("leadId", value)} /> : null}
           <div className="mt-4 space-y-3">
             {consultationForm ? null : ownerGroupSession && session && !correctingParticipants ? <GroupEnrollmentsSection key={session.id + ":" + session.locationId} session={session} canConfirm={!readOnly && !isSaving} onChanged={onGroupEnrollmentChanged} onBusyChange={setGroupEnrollmentBusy} /> : <SessionAccordion title="Uczestnicy" summary={values.participantIds.length + (readOnly || participantsLocked ? " osób" : " wybranych")}>
               {correctingParticipants && session ? <div className="mb-3"><CorrectionParticipantRows session={session} values={values} disabled={isSaving || groupEnrollmentBusy} nameFor={participantName} onChange={updateParticipantCorrection} onRemove={removeCorrectionParticipant} /></div> : null}

@@ -6,8 +6,9 @@ import {
   backendPut,
 } from "../backend";
 import type { PagedResult } from "./billing";
+import type { ClientAttention } from "./client-attention";
 
-export type OwnerClientsQuery = { page: number; pageSize: number; search?: string; trainerId?: number; locationId?: number | null; isArchived?: boolean; status?: "New" | "Active" | "Inactive"; packageStatus?: "active" | "none"; hasAmountDue?: boolean; hasPendingReward?: boolean; sort?: "createdDesc" | "created" | "name" | "nameDesc" | "packageUsage" | "packageUsageDesc" | "balance" | "balanceDesc" | "trainer" | "trainerDesc" | "archivedAt" | "archivedAtDesc" | "amountDue" | "amountDueDesc" | "rewardsPending" | "rewardsPendingDesc" | "rewardsClaimed" | "rewardsClaimedDesc"; order?: "asc" | "desc" };
+export type OwnerClientsQuery = { page: number; pageSize: number; attention?: ClientAttention; search?: string; trainerId?: number; locationId?: number | null; isArchived?: boolean; status?: "New" | "Active" | "Inactive"; packageStatus?: "active" | "none"; hasAmountDue?: boolean; hasPendingReward?: boolean; sort?: "createdDesc" | "created" | "name" | "nameDesc" | "packageUsage" | "packageUsageDesc" | "balance" | "balanceDesc" | "trainer" | "trainerDesc" | "archivedAt" | "archivedAtDesc" | "amountDue" | "amountDueDesc" | "rewardsPending" | "rewardsPendingDesc" | "rewardsClaimed" | "rewardsClaimedDesc"; order?: "asc" | "desc" };
 export type OwnerClientsPage = PagedResult<Client> & { summary?: { activeClientsCount?: number; withActivePackageCount?: number } | null };
 export async function getOwnerClients(query: OwnerClientsQuery, signal?: AbortSignal) {
   const result = await backendGet<OwnerClientsPage>("clients", query, signal);

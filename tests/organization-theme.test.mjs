@@ -81,6 +81,7 @@ test("shell shows static logos only in BSworkout and retains the ATLAS platform 
     "@/app/components/current-user-provider": { useCurrentUser: () => ({ user: user("Owner") }) },
     "@/app/components/organization-theme": scope,
     "@/app/components/bsworkout-logo": logoComponents,
+    "@/app/components/atlas-logo": load("app/components/atlas-logo.tsx"),
     "@/app/components/app-toaster": { AppToaster: () => null },
     "@/app/components/ui/modal": { lockBodyScroll: () => () => {} },
     "@/app/components/owner-mobile-location": { OwnerLocationIconPicker: () => null },
@@ -91,7 +92,8 @@ test("shell shows static logos only in BSworkout and retains the ATLAS platform 
     assert.doesNotMatch(atlas, /logo_bsw/);
     assert.match(atlas, />Status</);
     assert.equal((bsworkout.match(/src="\/branding\/logo_bsw.png"/g) || []).length, 3); // footer, drawer, mobile topbar
-    assert.equal((bsworkout.match(/data-atlas-platform-brand="true"/g) || []).length, 3);
+    assert.equal((atlas.match(/class="atlas-mark /g) || []).length, 3);
+    assert.equal((bsworkout.match(/class="atlas-mark /g) || []).length, 3);
     assert.doesNotMatch(bsworkout, />Status</);
   }
 });
@@ -175,5 +177,5 @@ test("compiled Tailwind utilities use local brand variables and keep semantic co
   assert.equal(declarations(".text-primary-light").color, "var(--color-primary-light)");
   assert.equal(declarations(".text-info-light").color, "var(--color-info-light)");
   assert.equal(declarations(".bg-error")["background-color"], "var(--color-error)");
-  assert.equal(declarations("[data-atlas-platform-brand]")["--color-primary"], "#0052ff");
+  assert.equal(declarations(".bg-info")["background-color"], "var(--color-info)");
 });

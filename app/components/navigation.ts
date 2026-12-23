@@ -2,6 +2,7 @@ import {
   LayoutDashboard,
   UserPen,
   Users,
+  UserPlus,
   CalendarDays,
   CalendarClock,
   Settings,
@@ -29,6 +30,7 @@ export const navigationByRole: Record<AppRole, NavItem[]> = {
     { label: "Panel", href: "/owner", icon: LayoutDashboard },
     { label: "Trenerzy", href: "/owner/trainers", icon: UserPen },
     { label: "Klienci", href: "/owner/clients", icon: Users },
+    { label: "Leady", href: "/owner/leads", icon: UserPlus },
     { label: "Grafik", href: "/owner/schedule", icon: CalendarDays },
     { label: "Pakiety", href: "/owner/packages", icon: Wallet },
     { label: "Płatności", href: "/owner/payments", icon: CreditCard },
@@ -46,6 +48,7 @@ export const navigationByRole: Record<AppRole, NavItem[]> = {
   trainer: [
     { label: "Panel", href: "/trainer", icon: LayoutDashboard },
     { label: "Klienci", href: "/trainer/clients", icon: Users },
+    { label: "Leady", href: "/trainer/leads", icon: UserPlus },
     { label: "Plan", href: "/trainer/schedule", icon: CalendarDays },
     { label: "Dyspozycja", href: "/trainer/availability", icon: CalendarClock },
     { label: "Pakiety", href: "/trainer/packages", icon: Wallet },

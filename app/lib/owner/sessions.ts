@@ -1,6 +1,7 @@
 import type { GroupSessionFields, GroupSessionSettings } from "../group-sessions";
 import { backendDelete, backendGet, backendPost, backendPut } from "../backend";
 import type { PagedResult } from "./billing";
+import type { SessionLead } from "./leads";
 
 export function getOwnerSessionPage(query: SessionFilterParams & { page: number; pageSize: number; order?: "asc" | "desc" }, signal?: AbortSignal) {
   return backendGet<PagedResult<OwnerSession>>("sessions/filter", query, signal);
@@ -26,6 +27,8 @@ export type OwnerSessionParticipant = {
 };
 
 export type OwnerSession = GroupSessionFields & {
+  leadId?: number | null;
+  lead?: SessionLead | null;
   canEdit?: boolean;
   isRecurring?: boolean;
   recurringGroupId?: string | null;
@@ -85,6 +88,8 @@ export function addSessionParticipant(sessionId: number, payload: AddSessionPart
 }
 
 export type SessionPayload = GroupSessionSettings & {
+  leadId?: number;
+  removeLead?: boolean;
   correctionReason?: string;
   isPubliclyBookable?: boolean;
   publicSlug?: string | null;

@@ -11,6 +11,7 @@ import type {
 import type { ClientBillingSummary, ClientPayment, CreateClientPackagePayload, CreateClientPaymentPayload, UpdatePaymentDatePayload } from "../owner/billing";
 import type { OutlookSessionColors } from "../calendar/outlook-colors";
 import type { completeSession } from "../owner/sessions";
+import type { SessionLead } from "../owner/leads";
 
 export function correctTrainerSessionBilling(sessionId: number, payload: Parameters<typeof completeSession>[1]) {
   return backendPost<unknown>(`trainer-portal/sessions/${sessionId}/complete`, payload);
@@ -32,6 +33,8 @@ export type TrainerPortalMe = {
 };
 
 export type TrainerPortalSession = OutlookSessionColors & GroupSessionFields & {
+  leadId?: number | null;
+  lead?: SessionLead | null;
   locationId?: number;
   isPubliclyBookable?: boolean;
   publicCapacity?: number | null;
@@ -87,6 +90,8 @@ export type TrainerSessionParticipant = {
 };
 
 export type TrainerSessionDetails = OutlookSessionColors & GroupSessionFields & {
+  leadId?: number | null;
+  lead?: SessionLead | null;
   id: number;
   title: string | null;
   note: string | null;

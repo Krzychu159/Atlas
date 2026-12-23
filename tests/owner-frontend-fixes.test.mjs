@@ -18,9 +18,9 @@ test("owner and trainer sort menus expose every sort the server supports", () =>
   const filters = load("app/(app)/owner/clients/components/OwnerClientFilters.tsx", { react: h.react });
   const tree = h.render(filters.default, { value: filters.defaultOwnerClientFilters, onChange() {} });
   const options = find(tree, node => node.props.label === "Sortuj").props.options;
-  assert.deepEqual(Array.from(options.filter(option => !option.disabled), option => option.value), ["package-usage", "newest", "name", "trainer", "amount-due-desc", "amount-due-asc"]);
-  const payments = load("app/(app)/owner/payments/components/PaymentFilters.tsx");
-  const render = serverPagination => payments.PaymentFilters({ serverPagination, value: payments.defaultPaymentFilters, advancedOpen: false, onChange() {}, onClear() {}, onAdvancedOpenChange() {} });
+  assert.deepEqual(Array.from(options.filter(option => !option.disabled), option => option.value), ["package-usage", "newest", "name", "trainer", "amount-due-desc", "amount-due-asc", "rewards-pending-desc", "rewards-claimed-desc"]);
+  const payments = load("app/(app)/owner/payments/components/PaymentFilters.tsx", { "@/app/lib/formatters/month": load("app/lib/formatters/month.ts") });
+  const render = serverPagination => payments.PaymentFilters({ serverPagination, value: payments.getDefaultPaymentFilters(), advancedOpen: false, onChange() {}, onClear() {}, onAdvancedOpenChange() {} });
   const ownerOptions = find(render(true), node => node.props.label === "Sortuj").props.options;
   assert.ok(ownerOptions.every(option => !option.disabled));
   assert.ok(find(render(false), node => node.props.label === "Sortuj").props.options.every(option => !option.disabled));

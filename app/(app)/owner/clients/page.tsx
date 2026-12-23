@@ -3,7 +3,7 @@
 import { Suspense, useCallback, useEffect, useMemo, useState } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
 import Link from "next/link";
-import { Archive, Gift, SearchX, UserPlus, UsersRound } from "lucide-react";
+import { Archive, Gift, SearchX, UserPlus, UsersRound, X } from "lucide-react";
 import { Button } from "@/app/components/ui/button";
 import { ListSection } from "@/app/components/ui/list/ListSection";
 import { ListState } from "@/app/components/ui/list/ListState";
@@ -12,8 +12,9 @@ import {
   type OwnerClientsQuery,
 } from "@/app/lib/owner/clients";
 import {
-  useOwnerLocationFilter,
+  OWNER_LOCATION_ALL, OWNER_LOCATION_CHANGED_EVENT, OWNER_LOCATION_STORAGE_KEY, parseOwnerLocationId, useOwnerLocationFilter,
 } from "@/app/lib/owner/location-filter";
+import { clientAttentionLabels, readClientAttention } from "@/app/lib/owner/client-attention";
 import AddClientModal from "@/app/(app)/owner/clients/components/AddClientModal";
 import OwnerClientFilters, {
   defaultOwnerClientFilters,
@@ -29,7 +30,8 @@ import { listUrlKey, readPositiveInt, useListScrollRestoration, useListUrlSync }
 
 const CLIENT_SORTS: Record<string, NonNullable<OwnerClientsQuery["sort"]>> = { newest: "createdDesc", name: "name", "package-usage": "packageUsageDesc", trainer: "trainer", "amount-due-desc": "amountDueDesc", "amount-due-asc": "amountDue", "rewards-pending-desc": "rewardsPendingDesc", "rewards-claimed-desc": "rewardsClaimedDesc" };
 
-const CLIENT_URL_KEYS = ["q", "package", "trainer", "due", "reward", "sort", "page"] as const;
+const FILTER_URL_KEYS = ["q", "package", "trainer", "due", "reward", "sort"] as const;
+const CLIENT_URL_KEYS = [...FILTER_URL_KEYS, "page", "attention", "locationId"] as const;
 const PACKAGE_FILTERS: readonly ClientPackageFilter[] = ["all", "active-package", "inactive-package"];
 
 function clientFiltersFromUrl(params: URLSearchParams): OwnerClientFiltersValue {
@@ -61,56 +63,117 @@ export default function ClientsPage() {
   return <Suspense><ClientsContent /></Suspense>;
 }
 
+// The URL is authoritative on entry. Later topbar changes update that URL, so
+// copied links and browser history keep the same scope as the dashboard tile.
+function useClientListLocation(params: URLSearchParams) {
+  const { selectedLocationId, setSelectedLocationValue } = useOwnerLocationFilter();
+  const hasUrlScope = params.has("attention") || params.has("locationId");
+  const urlLocationId = readPositiveInt(params.get("locationId"));
+  useEffect(() => {
+    if (hasUrlScope) setSelectedLocationValue(String(urlLocationId ?? OWNER_LOCATION_ALL));
+  }, [hasUrlScope, urlLocationId, setSelectedLocationValue]);
+  useEffect(() => {
+    if (!hasUrlScope) return;
+    function changeScope(value: string | null | undefined) {
+      const locationId = parseOwnerLocationId(value);
+      const next = new URLSearchParams(window.location.search);
+      if (readPositiveInt(next.get("locationId")) === locationId) return;
+      if (locationId) next.set("locationId", String(locationId));
+      else next.delete("locationId");
+      next.delete("page");
+      window.history.replaceState(window.history.state, "", `${window.location.pathname}${next.size ? `?${next}` : ""}`);
+    }
+    const onLocation = (event: Event) => changeScope((event as CustomEvent<{ value?: string }>).detail?.value);
+    const onStorage = (event: StorageEvent) => { if (event.key === OWNER_LOCATION_STORAGE_KEY) changeScope(event.newValue); };
+    window.addEventListener(OWNER_LOCATION_CHANGED_EVENT, onLocation);
+    window.addEventListener("storage", onStorage);
+    return () => {
+      window.removeEventListener(OWNER_LOCATION_CHANGED_EVENT, onLocation);
+      window.removeEventListener("storage", onStorage);
+    };
+  }, [hasUrlScope]);
+  return hasUrlScope ? urlLocationId : selectedLocationId;
+}
+
 function ClientsContent() {
   const searchParams = useSearchParams();
   const router = useRouter();
   const showInvitations = searchParams.get("invitations") === "true";
-  const { selectedLocationId } = useOwnerLocationFilter();
-  const [filters, setFilters] = useState<OwnerClientFiltersValue>(() => clientFiltersFromUrl(searchParams));
+  const selectedLocationId = useClientListLocation(searchParams);
+  const attention = readClientAttention(searchParams.get("attention"));
+  const hasAttention = searchParams.has("attention");
+  const invalidAttention = hasAttention && !attention;
+  const filterUrlKey = JSON.stringify(FILTER_URL_KEYS.map(key => searchParams.get(key)));
+  const [previousFilterUrl, setPreviousFilterUrl] = useState(filterUrlKey);
+  const [storedFilters, setFilters] = useState<OwnerClientFiltersValue>(() => clientFiltersFromUrl(searchParams));
+  const filters = previousFilterUrl === filterUrlKey ? storedFilters : clientFiltersFromUrl(searchParams);
+  if (previousFilterUrl !== filterUrlKey) {
+    setPreviousFilterUrl(filterUrlKey);
+    setFilters(filters);
+  }
   const { search, packageFilter, trainerFilter, amountDueOnly, pendingRewardOnly, sort } = filters;
   const [isModalOpen, setIsModalOpen] = useState(false);
-  const [pagination, setPagination] = useState(() => ({ page: readPositiveInt(searchParams.get("page")) ?? 1, locationId: selectedLocationId }));
-  const page = pagination.locationId === selectedLocationId ? pagination.page : 1;
-  const setPage = (next: number) => setPagination({ page: next, locationId: selectedLocationId });
+  const pageSource = JSON.stringify([filterUrlKey, searchParams.get("attention"), searchParams.get("page"), searchParams.get("locationId")]);
+  const [pagination, setPagination] = useState(() => ({ page: readPositiveInt(searchParams.get("page")) ?? 1, locationId: selectedLocationId, source: pageSource }));
+  if (pagination.source !== pageSource) {
+    setPagination({ page: readPositiveInt(searchParams.get("page")) ?? 1, locationId: selectedLocationId, source: pageSource });
+  }
+  const page = pagination.source !== pageSource ? readPositiveInt(searchParams.get("page")) ?? 1 : pagination.locationId === selectedLocationId ? pagination.page : 1;
+  const setPage = (next: number) => setPagination({ page: next, locationId: selectedLocationId, source: pageSource });
   useEffect(() => { let active = true; if (showInvitations) void Promise.resolve().then(() => { if (active) setIsModalOpen(true); }); return () => { active = false; }; }, [showInvitations]);
   const unsupportedSort = !Object.hasOwn(CLIENT_SORTS, sort);
   const invalidSearch = search.trim().length > 100;
-  const query = useMemo<OwnerClientsQuery>(() => ({ page, pageSize: 25, isArchived: false, search: search.trim() || undefined,
+  const query = useMemo<OwnerClientsQuery>(() => ({ page, pageSize: 25, isArchived: false, attention, search: search.trim() || undefined,
     trainerId: trainerFilter === "all" ? undefined : Number(trainerFilter), locationId: selectedLocationId,
     packageStatus: packageFilter === "active-package" ? "active" : packageFilter === "inactive-package" ? "none" : undefined,
     hasAmountDue: amountDueOnly ? true : undefined,
     hasPendingReward: pendingRewardOnly ? true : undefined,
     sort: CLIENT_SORTS[sort],
-  }), [page, search, trainerFilter, selectedLocationId, packageFilter, amountDueOnly, pendingRewardOnly, sort]);
+  }), [page, attention, search, trainerFilter, selectedLocationId, packageFilter, amountDueOnly, pendingRewardOnly, sort]);
   const load = useCallback((signal: AbortSignal) => getOwnerClients(query, signal), [query]);
-  const list = useOwnerRead(JSON.stringify(query), load, "Nie udało się pobrać klientów.", 0, 250, !unsupportedSort && !invalidSearch);
+  const list = useOwnerRead(JSON.stringify(query), load, "Nie udało się pobrać klientów.", 0, 250, !unsupportedSort && !invalidSearch && !invalidAttention);
   const lastPage = list.data?.totalPages;
   useEffect(() => {
     if (lastPage == null || lastPage <= 0 || page <= lastPage) return;
     let live = true;
-    void Promise.resolve().then(() => { if (live) setPagination({ page: lastPage, locationId: selectedLocationId }); });
+    void Promise.resolve().then(() => { if (live) setPagination({ page: lastPage, locationId: selectedLocationId, source: pageSource }); });
     return () => { live = false; };
-  }, [lastPage, page, selectedLocationId]);
-  const urlParams = clientFiltersToUrl(filters, page);
+  }, [lastPage, page, selectedLocationId, pageSource]);
+  const urlParams = { ...clientFiltersToUrl(filters, page), attention: searchParams.get("attention"), locationId: selectedLocationId ? String(selectedLocationId) : null };
   useListUrlSync(urlParams, CLIENT_URL_KEYS);
   useListScrollRestoration(listUrlKey("clients", urlParams), Boolean(list.data) && !list.loading);
-  const readError = unsupportedSort ? "To sortowanie nie jest jeszcze dostępne. Wybierz Najnowsi lub Alfabetycznie." : invalidSearch ? "Wpisz maksymalnie 100 znaków wyszukiwania." : list.error;
+  const readError = invalidAttention ? "Ten filtr klientów jest niedostępny. Usuń go i wybierz filtr z przeglądu studia." : unsupportedSort ? "To sortowanie nie jest jeszcze dostępne. Wybierz Najnowsi lub Alfabetycznie." : invalidSearch ? "Wpisz maksymalnie 100 znaków wyszukiwania." : list.error;
   const clients = list.data?.items ?? [];
   const filteredClients = clients;
-  const hasLocalFilters = Boolean(search.trim()) || packageFilter !== "all" || trainerFilter !== "all" || amountDueOnly || pendingRewardOnly;
+  const hasLocalFilters = hasAttention || Boolean(search.trim()) || packageFilter !== "all" || trainerFilter !== "all" || amountDueOnly || pendingRewardOnly;
+  const needsBaseTotals = hasLocalFilters && !hasAttention;
   const hasFilters = hasLocalFilters || selectedLocationId !== null;
   const isLoading = list.loading;
   const loadFailed = Boolean(readError);
   // Header counters describe the whole client base in the selected location; with filters they need one unfiltered count read.
   const totalsQuery = useMemo<OwnerClientsQuery>(() => ({ page: 1, pageSize: 1, isArchived: false, locationId: selectedLocationId }), [selectedLocationId]);
   const loadTotals = useCallback((signal: AbortSignal) => getOwnerClients(totalsQuery, signal), [totalsQuery]);
-  const totals = useOwnerRead(`totals:${JSON.stringify(totalsQuery)}`, loadTotals, "Nie udało się pobrać liczby klientów.", 0, 250, hasLocalFilters && !unsupportedSort && !invalidSearch);
-  const overview = hasLocalFilters ? totals.data : list.data;
+  const totals = useOwnerRead(`totals:${JSON.stringify(totalsQuery)}`, loadTotals, "Nie udało się pobrać liczby klientów.", 0, 250, needsBaseTotals && !unsupportedSort && !invalidSearch);
+  const overview = needsBaseTotals ? totals.data : list.data;
   const allClientsCount = overview?.totalCount;
   const packageCount = overview?.summary?.withActivePackageCount;
   const activeClientsCount = typeof packageCount === "number" && Number.isSafeInteger(packageCount) && packageCount >= 0 ? packageCount : undefined;
-  async function loadClients() { try { await Promise.all([list.reload(), hasLocalFilters ? totals.reload() : undefined]); } catch { /* Visible read error. */ } }
+  async function loadClients() { try { await Promise.all([list.reload(), needsBaseTotals ? totals.reload() : undefined]); } catch { /* Visible read error. */ } }
   function changeFilters(next: OwnerClientFiltersValue) { setFilters(next); setPage(1); }
+  function removeAttention() {
+    const params = new URLSearchParams(searchParams.toString());
+    params.delete("attention");
+    params.delete("page");
+    setPage(1);
+    router.replace(`/owner/clients${params.size ? `?${params}` : ""}`, { scroll: false });
+  }
+  function clearFilters() {
+    changeFilters(defaultOwnerClientFilters);
+    if (hasAttention) {
+      const params = new URLSearchParams(selectedLocationId ? { locationId: String(selectedLocationId) } : {});
+      router.replace(`/owner/clients${params.size ? `?${params}` : ""}`, { scroll: false });
+    }
+  }
 
   function renderList() {
     if (isLoading && clients.length === 0) {
@@ -153,7 +216,7 @@ function ClientsContent() {
       );
     }
 
-    if (filteredClients.length === 0 && pendingRewardOnly && !amountDueOnly && !search.trim() && packageFilter === "all" && trainerFilter === "all") {
+    if (filteredClients.length === 0 && !hasAttention && pendingRewardOnly && !amountDueOnly && !search.trim() && packageFilter === "all" && trainerFilter === "all") {
       return (
         <ListState
           variant="empty"
@@ -169,7 +232,7 @@ function ClientsContent() {
       );
     }
 
-    if (filteredClients.length === 0 && amountDueOnly && !pendingRewardOnly && !search.trim() && packageFilter === "all" && trainerFilter === "all") {
+    if (filteredClients.length === 0 && !hasAttention && amountDueOnly && !pendingRewardOnly && !search.trim() && packageFilter === "all" && trainerFilter === "all") {
       return (
         <ListState
           variant="empty"
@@ -193,7 +256,7 @@ function ClientsContent() {
           title="Brak klientów spełniających wybrane kryteria"
           message={selectedLocationId !== null ? "Zmień lokalizację lub pozostałe filtry, aby zobaczyć więcej wyników." : "Zmień lub wyczyść filtry, aby zobaczyć więcej wyników."}
           action={hasLocalFilters ? (
-            <Button variant="secondary" size="sm" onClick={() => changeFilters(defaultOwnerClientFilters)}>
+            <Button variant="secondary" size="sm" onClick={clearFilters}>
               Wyczyść filtry
             </Button>
           ) : undefined}
@@ -211,8 +274,8 @@ function ClientsContent() {
   }
 
   const countsReady = list.data !== undefined && !loadFailed;
-  const overviewReady = hasLocalFilters ? totals.data !== undefined : countsReady;
-  const overviewPending = hasLocalFilters ? totals.loading : !countsReady;
+  const overviewReady = needsBaseTotals ? totals.data !== undefined : countsReady;
+  const overviewPending = needsBaseTotals ? totals.loading : !countsReady;
 
   return (
     <>
@@ -234,14 +297,14 @@ function ClientsContent() {
                 <p className="text-2xl font-semibold leading-none">
                   {overviewReady ? allClientsCount : overviewPending ? "–" : "—"}
                 </p>
-                <p className="text-sm text-on-surface-variant">łącznie</p>
+                <p className="text-sm text-on-surface-variant">{hasAttention ? "spełnia kryteria" : "łącznie"}</p>
               </div>
-              <div className="flex flex-1 items-center gap-2 rounded-[var(--radius-lg)] bg-surface-container px-4 py-3 sm:flex-none">
+              {!hasAttention ? <div className="flex flex-1 items-center gap-2 rounded-[var(--radius-lg)] bg-surface-container px-4 py-3 sm:flex-none">
                 <p className="text-2xl font-semibold leading-none text-tertiary-light">
                   {overviewReady ? activeClientsCount ?? "—" : overviewPending ? "–" : "—"}
                 </p>
                 <p className="text-sm text-on-surface-variant">z aktywnym pakietem</p>
-              </div>
+              </div> : null}
             </div>
 
             <div className="flex gap-3">
@@ -265,13 +328,19 @@ function ClientsContent() {
         </div>
 
         <OwnerClientFilters value={filters} locationId={selectedLocationId} onChange={changeFilters} />
+        {hasAttention ? <div className="flex flex-wrap items-center gap-3">
+          <button type="button" onClick={removeAttention} className="inline-flex min-h-11 items-center gap-2 rounded-full bg-primary/10 px-4 py-2 text-sm font-semibold text-primary-light" aria-label={`Usuń filtr: ${attention ? clientAttentionLabels[attention] : "Nieznany filtr"}`}>
+            {attention ? clientAttentionLabels[attention] : "Nieznany filtr"}<X size={15} aria-hidden="true" />
+          </button>
+          {attention === "oneRemainingSession" || attention === "expiredPackage" ? <p className="text-sm text-on-surface-variant">{selectedLocationId ? "Liczy się lokalizacja pakietu. Klient może być przypisany do innej lokalizacji." : "Pakiety ze wszystkich lokalizacji."}</p> : null}
+        </div> : null}
         <OwnerReadState loading={false} error={readError} retry={list.retry} label="Ładowanie klientów..." />
-        {overviewReady && activeClientsCount === undefined ? <p role="status" className="text-sm text-on-surface-muted">Podsumowanie klientów z aktywnym pakietem jest chwilowo niedostępne.</p> : null}
+        {!hasAttention && overviewReady && activeClientsCount === undefined ? <p role="status" className="text-sm text-on-surface-muted">Podsumowanie klientów z aktywnym pakietem jest chwilowo niedostępne.</p> : null}
 
         <ListSection
           title="Lista klientów"
           description="Trener, pakiet, kwota do zapłaty, status i nagrody klienta w jednym wierszu."
-          meta={countsReady ? hasLocalFilters ? clientResultsLabel(list.data?.totalCount ?? 0, allClientsCount) : pluralizeClients(list.data?.totalCount ?? 0) : null}
+          meta={countsReady ? hasLocalFilters && !hasAttention ? clientResultsLabel(list.data?.totalCount ?? 0, allClientsCount) : pluralizeClients(list.data?.totalCount ?? 0) : null}
         >
           {!readError || list.data ? renderList() : null}
           {list.data && list.data.totalPages > 1 && !isLoading && !readError ? <PaymentPagination page={list.data.page} pageSize={list.data.pageSize} totalItems={list.data.totalCount} totalPages={list.data.totalPages} onPageChange={setPage} itemLabel="klientów" ariaLabel="Strony klientów" /> : null}

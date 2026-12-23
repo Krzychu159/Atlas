@@ -39,7 +39,7 @@ export function getSessionType(session: CalendarSession) {
 }
 
 export function getSessionTitle(session: CalendarSession) {
-  return session.title || getSessionType(session);
+  return session.title || (isConsultationSession(session) ? session.lead?.fullName : null) || getSessionType(session);
 }
 
 export function getSessionStatusLabel(status?: string | null) {
@@ -48,7 +48,7 @@ export function getSessionStatusLabel(status?: string | null) {
 }
 
 export function getParticipantsLabel(session: CalendarSession) {
-  if (isConsultationSession(session)) return "Bez klienta";
+  if (isConsultationSession(session)) return session.lead?.fullName || "Bez klienta";
   if (isGroupTraining(session)) return groupSeatsLabel(session);
   const count = session.actualParticipantsCount ?? session.participantsCount ?? session.participants?.length;
   if (count === undefined) return "Brak danych";
@@ -141,6 +141,7 @@ export function getDefaultFormValues({
 }): SessionFormValues {
   if (session) {
     return {
+      leadId: String(session.leadId ?? session.lead?.id ?? ""),
       isPubliclyBookable: session.isPubliclyBookable ?? false,
       publicCapacity: (session.capacity ?? session.publicCapacity) == null ? "" : String(session.capacity ?? session.publicCapacity),
       publicSlug: session.publicSlug || "",
@@ -174,6 +175,7 @@ export function getDefaultFormValues({
   );
 
   return {
+    leadId: "",
     isPubliclyBookable: false,
     publicCapacity: "",
     publicSlug: "",
@@ -201,6 +203,7 @@ export function getDefaultFormValues({
 export function toSessionPayload(
   values: SessionFormValues,
   session: SessionEditorSession | null,
+  allowLeadChanges = true,
 ): SessionPayload {
   const trainerId = Number(values.trainerId);
   const locationId = Number(values.locationId);
@@ -212,6 +215,11 @@ export function toSessionPayload(
   }
 
   const consultation = isConsultationForm(values);
+  const previousLeadId = session?.leadId ?? session?.lead?.id ?? null;
+  const leadId = values.leadId === undefined ? previousLeadId : values.leadId ? Number(values.leadId) : null;
+  if (leadId !== null && (!Number.isSafeInteger(leadId) || leadId <= 0)) throw new Error("Wybierz leada z listy.");
+  if (!allowLeadChanges && leadId !== previousLeadId) throw new Error("Leada przypisanego do konsultacji może zmienić właściciel studia.");
+  if (!consultation && leadId !== null) throw new Error("Najpierw odłącz leada od konsultacji, aby zmienić rodzaj zajęć.");
   if (consultation && session?.status === "Completed" && session.participants?.length && !isConsultationSession(session)) {
     throw new Error("Zrealizowanych zajęć z klientami nie można zmienić na konsultację.");
   }
@@ -242,6 +250,10 @@ export function toSessionPayload(
     trainerId,
     locationId,
   };
+  if (allowLeadChanges && leadId !== previousLeadId) {
+    if (leadId !== null) payload.leadId = leadId;
+    else if (previousLeadId !== null) payload.removeLead = true;
+  }
 
   if (isGroupForm) {
     if (!session || values.eventRules !== (session.eventRules || "")) payload.eventRules = values.eventRules.trim();

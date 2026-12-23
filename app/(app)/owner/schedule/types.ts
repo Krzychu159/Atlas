@@ -23,6 +23,7 @@ export type ParticipantCorrection = {
 };
 
 export type SessionFormValues = {
+  leadId?: string;
   correctionMode?: CorrectionMode;
   participantCorrections?: Record<string, ParticipantCorrection>;
   newParticipantCountsAgainstPackage?: boolean;

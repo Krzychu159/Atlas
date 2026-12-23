@@ -4,6 +4,7 @@ import { useState } from "react";
 import { Trash2 } from "lucide-react";
 import SessionAccordion from "@/app/components/schedule/SessionAccordion";
 import GroupSessionDetails from "@/app/components/schedule/GroupSessionDetails";
+import SessionLeadContact from "@/app/components/leads/SessionLeadContact";
 import { groupSeatsLabel, isConsultationSession, isGroupTraining } from "@/app/lib/group-sessions";
 import { Button } from "@/app/components/ui/button";
 import { ModalFooter, ModalHeader, ModalOverlay } from "@/app/components/ui/modal";
@@ -31,8 +32,9 @@ export default function TrainerSessionDetailsModal({ session, onClose, onEdit, s
             <Detail label="Lokalizacja" value={session.locationName || "Brak danych"} />
             <Detail label="Status" value={getSessionStatusLabel(session.status)} />
             <Detail label="Rodzaj zajęć" value={sessionTrainingType(session)} />
-            <Detail label="Uczestnicy" value={consultation ? "Bez klienta" : isGroupTraining(session) ? groupSeatsLabel(session) : numberLabel(session.participantsCount)} />
+            <Detail label="Uczestnicy" value={consultation ? session.lead?.fullName || "Bez klienta" : isGroupTraining(session) ? groupSeatsLabel(session) : numberLabel(session.participantsCount)} />
           </dl>
+          {consultation ? <SessionLeadContact lead={session.lead} trainerAccess /> : null}
           {session.isLocationLimitExceeded === true ? <p className="mt-4 rounded-[var(--radius-lg)] bg-warning-container p-4 text-sm text-warning-light">Liczba uczestników przekracza limit lokalizacji.</p> : null}
           <GroupSessionDetails key={session.id + ":" + session.updatedAt} session={session} trainerAccess showSummary={false} />
           {!isGroupTraining(session) && session.note?.trim() ? <div className="mt-4"><SessionAccordion title="Opis zajęć"><p className="whitespace-pre-wrap break-words text-sm leading-6 text-on-surface-variant">{session.note}</p></SessionAccordion></div> : null}

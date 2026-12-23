@@ -131,7 +131,7 @@ test("missing training folder is valid absent data rather than an endless retry 
   render(); h.commit(); await settle();
   calls.find(call => call.name === "getClientTrainingPlan").reject(Object.assign(new Error("not found"), { status: 404 }));
   calls.find(call => call.name === "getClient").resolve({ id: 1, status: "active" }); await settle();
-  assert.equal(find(render(), node => node.props.label === "Ładowanie folderu klienta...").props.error, undefined);
+  assert.equal(find(render(), node => node.props.label === "Ładowanie planu treningowego...").props.error, undefined);
   h.unmount(); calls.forEach(call => call.resolve({ items: [] })); await settle();
 });
 
@@ -234,6 +234,7 @@ test("schedule retains Outlook gate, cancels old dates, deduplicates local statu
   const outlook = deferred();
   const Page = load("app/(app)/owner/schedule/page.tsx", {
     react: h.react, "../components/use-owner-read": ownerRead,
+    "next/navigation": { useRouter: () => ({ replace: stub }), usePathname: () => "/owner/schedule", useSearchParams: () => new URLSearchParams() },
     "@/app/lib/backend": { ApiError: class extends Error {} },
     "@/app/lib/auth/current-user": { getCurrentUser: async () => ({ id: "1", email: "owner@atlas.test" }) },
     "@/app/lib/owner/location-filter": { useOwnerLocationFilter: () => ({ selectedLocationId: locationId }), matchesOwnerLocationId: (entity, id) => id === null || entity.locationIds?.includes(id) || entity.locationId === id },

@@ -3,6 +3,7 @@
 import { formatTrainingStartDate } from "@/app/lib/formatters/date";
 import { sessionTrainingType } from "@/app/lib/user-messages";
 import { userMessage } from "@/app/lib/user-messages";
+import { leadPhoneHref } from "@/app/lib/lead-forms";
 
 import { useEffect, useMemo, useState } from "react";
 import Link from "next/link";
@@ -212,6 +213,7 @@ function TodaySessionRow({ session, nearest }: { session: TrainerPortalSession; 
     <div className="border-r border-white/10 pr-2"><p className="text-[11px] font-semibold text-primary-light">{formatTime(session.startAt)}</p><p className="mt-1 text-[9px] text-on-surface-muted">{formatTime(session.endAt)}</p></div>
     <div className="min-w-0"><h3 className="break-words text-xs font-semibold leading-5">{session.title || session.clientFullName || "Sesja treningowa"}</h3>
       {session.clientFullName && session.clientFullName !== session.title ? <p className="break-words text-[10px] leading-4 text-on-surface-variant">{session.clientFullName}</p> : null}
+      {session.lead ? <a href={leadPhoneHref(session.lead)} className="inline-flex min-h-8 items-center text-xs font-semibold text-primary-light" aria-label={`Zadzwoń: ${session.lead.fullName}, ${session.lead.phoneNumber}`}>{session.lead.phoneNumber}</a> : null}
       {session.locationName ? <p className="mt-0.5 flex items-start gap-1 text-[10px] leading-4 text-on-surface-muted"><MapPin size={11} className="mt-0.5 shrink-0" />{session.locationName}</p> : null}
     </div>
     <div className="col-start-2 flex flex-wrap items-center gap-2 sm:col-start-auto sm:justify-end">
@@ -224,10 +226,10 @@ function TodaySessionRow({ session, nearest }: { session: TrainerPortalSession; 
 }
 
 function UpcomingSessionsPanel({ sessions, loading, error }: { sessions: TrainerPortalSession[]; loading: boolean; error: string | null }) {
-  return <section className="min-w-0 rounded-xl bg-surface-container-low p-4 lg:p-5"><h2 className="text-sm font-semibold">Nadchodzące sesje</h2><p className="mt-1 text-[10px] text-on-surface-muted">Kolejne zaplanowane treningi w Twoim grafiku</p>
+  return <section className="min-w-0 rounded-xl bg-surface-container-low p-4 lg:p-5"><h2 className="text-sm font-semibold">Nadchodzące zajęcia</h2><p className="mt-1 text-[10px] text-on-surface-muted">Kolejne treningi i konsultacje w Twoim grafiku</p>
     <div className="mt-3">{loading ? <PanelSkeleton label="Ładowanie nadchodzących sesji" /> : error ? <EmptyState label={error} /> : !sessions.length ? <EmptyState label="Brak nadchodzących zajęć." /> : <div className="max-w-full overflow-x-auto"><table className="w-full min-w-[540px] table-fixed text-left text-[10px]">
-      <thead className="text-[9px] uppercase tracking-wider text-on-surface-muted"><tr><th className="w-[16%] pb-2 font-medium">Termin</th><th className="w-[25%] pb-2 pr-2 font-medium">Klient / grupa</th><th className="w-[16%] pb-2 font-medium">Typ sesji</th><th className="w-[17%] pb-2 pr-2 font-medium">Lokalizacja</th><th className="w-[15%] pb-2 font-medium">Status</th><th className="w-[11%] pb-2 text-right font-medium">Akcja</th></tr></thead>
-      <tbody>{sessions.map(session => <tr key={session.sessionId} className="border-t border-white/5"><td className="py-3 pr-2 align-top"><p className="font-semibold">{formatSessionDate(session.startAt)}</p><p className="mt-1 text-on-surface-muted">{formatTime(session.startAt)}</p></td><td className="break-words py-3 pr-2 align-top font-semibold">{session.title || session.clientFullName || "Sesja treningowa"}</td><td className="py-3 pr-2 align-top text-on-surface-muted">{sessionTrainingType(session)}</td><td className="break-words py-3 pr-2 align-top text-on-surface-variant">{session.locationName || "—"}</td><td className="py-3 pr-2 align-top"><StatusPill label={getSessionStatusLabel(session.status)} tone={sessionTone(session.status)} /></td><td className="py-3 text-right align-top"><SessionDetailsLink session={session} /></td></tr>)}</tbody>
+      <thead className="text-[9px] uppercase tracking-wider text-on-surface-muted"><tr><th className="w-[16%] pb-2 font-medium">Termin</th><th className="w-[25%] pb-2 pr-2 font-medium">Osoba / grupa</th><th className="w-[16%] pb-2 font-medium">Rodzaj zajęć</th><th className="w-[17%] pb-2 pr-2 font-medium">Lokalizacja</th><th className="w-[15%] pb-2 font-medium">Status</th><th className="w-[11%] pb-2 text-right font-medium">Akcja</th></tr></thead>
+      <tbody>{sessions.map(session => <tr key={session.sessionId} className="border-t border-white/5"><td className="py-3 pr-2 align-top"><p className="font-semibold">{formatSessionDate(session.startAt)}</p><p className="mt-1 text-on-surface-muted">{formatTime(session.startAt)}</p></td><td className="break-words py-3 pr-2 align-top font-semibold">{session.title || session.lead?.fullName || session.clientFullName || "Zajęcia"}{session.lead ? <a href={leadPhoneHref(session.lead)} className="mt-1 flex min-h-8 items-center text-xs text-primary-light" aria-label={`Zadzwoń: ${session.lead.fullName}, ${session.lead.phoneNumber}`}>{session.lead.phoneNumber}</a> : null}</td><td className="py-3 pr-2 align-top text-on-surface-muted">{sessionTrainingType(session)}</td><td className="break-words py-3 pr-2 align-top text-on-surface-variant">{session.locationName || "—"}</td><td className="py-3 pr-2 align-top"><StatusPill label={getSessionStatusLabel(session.status)} tone={sessionTone(session.status)} /></td><td className="py-3 text-right align-top"><SessionDetailsLink session={session} /></td></tr>)}</tbody>
     </table></div>}</div>
   </section>;
 }

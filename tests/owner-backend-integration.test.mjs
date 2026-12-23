@@ -84,7 +84,7 @@ test("only explicit operations NotFound means safe identical retry", async () =>
 
 test("payment queries preserve zero amount, effective location and server sorts", () => {
   const { paymentListQuery } = load("app/lib/owner/payment-list-query.ts");
-  const filters = { client: "anna", sortBy: "amountAsc", amountMin: "0", amountMax: "120,50", dateFrom: "", dateTo: "", status: "all", source: "all", overpayment: "yes" };
+  const filters = { client: "anna", trainerId: "all", month: "", sortBy: "amountAsc", amountMin: "0", amountMax: "120,50", dateFrom: "", dateTo: "", status: "all", source: "all", overpayment: "yes" };
   const query = paymentListQuery(filters, 3, 8, 2);
   assert.equal(query.page, 3); assert.equal(query.pageSize, 8);
   assert.equal(query.amountMin, 0); assert.equal(query.amountMax, 120.5);

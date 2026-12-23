@@ -18,6 +18,7 @@ export type DashboardRecentClient = {
 export type DashboardAttention = {
   asOf: string; inactivityDays: 30; clientsWithoutTraining30Days: number;
   clientsWithOneRemainingSession: number; clientsWithoutAttendanceBaseline: number;
+  clientsWithExpiredPackage: number; newLeads: number;
 };
 // locationId is sent only for a selected location; without it the backend returns the whole studio.
 const scoped = (locationId?: number | null) => (locationId ? { locationId } : {});

@@ -171,6 +171,8 @@ export function trainerPortalClientsToListItems(
 export function trainerPortalSessionsToCalendarSessions({ sessions }: { sessions: TrainerPortalSession[] }): CalendarSession[] {
   return sessions.map((session) => ({
     id: session.sessionId,
+    leadId: session.leadId ?? null,
+    lead: session.lead ?? null,
     canEdit: session.canEdit,
     isGroupSession: session.isGroupSession,
     capacity: session.capacity,

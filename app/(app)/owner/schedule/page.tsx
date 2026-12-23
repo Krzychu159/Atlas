@@ -29,6 +29,7 @@ import {
   type SessionRecurrence,
 } from "@/app/lib/owner/sessions";
 import { getTrainers, type Trainer } from "@/app/lib/owner/trainers";
+import { getOwnerLead, type SessionLead } from "@/app/lib/owner/leads";
 import { DateNavigator, ScheduleModeSwitch, ViewSwitch, type ScheduleMode } from "./components/ScheduleControls";
 import { OwnerAvailabilityView } from "./components/availability/OwnerAvailabilityView";
 import type { TrainingDraft } from "./components/availability/ConsultationModal";
@@ -122,6 +123,7 @@ export default function SchedulePage() {
   const [createSessionStartAt, setCreateSessionStartAt] = useState<Date | null>(null);
   // A training planned from a trainer's free time starts with that trainer, place and hours.
   const [createPreset, setCreatePreset] = useState<TrainingDraft | null>(null);
+  const [createLead, setCreateLead] = useState<SessionLead | null>(null);
   const [isSessionModalOpen, setIsSessionModalOpen] = useState(false);
   const [pendingSessionId, setPendingSessionId] = useState<number | null>(null);
   const [isSavingSession, setIsSavingSession] = useState(false);
@@ -220,6 +222,7 @@ export default function SchedulePage() {
     detailRead.current?.abort();
     setPendingSessionId(null);
     setSelectedSession(null);
+    setCreateLead(null);
     setCreateSessionDate(date);
     setCreateSessionStartAt(startAt ?? null);
     setCreatePreset(preset);
@@ -229,6 +232,34 @@ export default function SchedulePage() {
   // Calendar issues in settings and session notifications link here with ?sessionId=…,
   // also while the schedule is already open.
   const requestedSessionParam = searchParams.get("sessionId");
+  const requestedLeadParam = searchParams.get("leadId");
+  useEffect(() => {
+    if (!requestedLeadParam || !connected || !resources.data || requestedSessionParam) return;
+    const id = Number(requestedLeadParam), controller = new AbortController();
+    function clearParameter() {
+      const rest = new URLSearchParams(window.location.search);
+      if (rest.get("leadId") !== requestedLeadParam) return;
+      rest.delete("leadId");
+      window.history.replaceState(window.history.state, "", `${window.location.pathname}${rest.size ? `?${rest}` : ""}`);
+    }
+    if (!/^\d+$/.test(requestedLeadParam) || !Number.isSafeInteger(id) || id <= 0) { clearParameter(); return; }
+    getOwnerLead(id, controller.signal).then(lead => {
+      if (controller.signal.aborted) return;
+      if (lead.clientId || lead.status === "Converted") {
+        showOwnerError(new Error("Ten lead jest już klientem. Wybierz go z listy klientów przy dodawaniu treningu."), "Ten lead jest już klientem.");
+      } else {
+        detailRead.current?.abort();
+        setPendingSessionId(null); setSelectedSession(null); setCreatePreset(null);
+        setCreateSessionDate(new Date()); setCreateSessionStartAt(null); setCreateLead(lead); setSessionError(null); setIsSessionModalOpen(true);
+      }
+      clearParameter();
+    }).catch(error => {
+      if (controller.signal.aborted) return;
+      showOwnerError(error, "Nie udało się pobrać danych leada. Wróć do listy leadów i spróbuj ponownie.");
+      clearParameter();
+    });
+    return () => controller.abort();
+  }, [requestedLeadParam, requestedSessionParam, connected, resources.data]);
   useEffect(() => {
     if (!requestedSessionParam) { requestedSessionHandled.current = null; return; }
     if (!connected || requestedSessionHandled.current === requestedSessionParam) return;
@@ -553,7 +584,7 @@ export default function SchedulePage() {
           isSessionModalOpen
             ? selectedSession
               ? `session-${selectedSession.id}-${sessionRevision}`
-              : `new-${toDateInputValue(createSessionDate)}${createPreset ? `-${createPreset.trainerId}-${createPreset.startAt.getTime()}` : ""}`
+              : `new-${toDateInputValue(createSessionDate)}${createPreset ? `-${createPreset.trainerId}-${createPreset.startAt.getTime()}` : ""}${createLead ? `-lead-${createLead.id}` : ""}`
             : "closed"
         }
         open={isSessionModalOpen}
@@ -562,6 +593,7 @@ export default function SchedulePage() {
         defaultStartAt={selectedSession ? null : createSessionStartAt}
         defaultEndAt={selectedSession ? null : createPreset?.endAt ?? null}
         defaultLocationId={selectedSession ? null : createPreset?.locationId ?? null}
+        defaultLead={selectedSession ? null : createLead}
         trainers={modalTrainers}
         locations={scopedLocations}
         clients={clients}

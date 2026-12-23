@@ -24,6 +24,7 @@ const sessionUtils = loadModule("app/(app)/owner/schedule/session-utils.ts", {
   "@/app/lib/group-sessions": { isGroupTraining: () => false, groupSeatsLabel: () => "" },
   "@/app/lib/user-messages": { sessionTrainingType: () => "" },
   "@/app/lib/owner/sessions": { completeSession: () => undefined, updateSession: () => undefined },
+  "@/app/lib/session-settlement": { getSessionSettlementError: () => null, isPackageSettlementError: () => false },
   "./date-utils": dateUtils,
 });
 

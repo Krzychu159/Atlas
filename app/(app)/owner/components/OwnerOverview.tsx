@@ -1,10 +1,12 @@
 "use client";
 
-import { useCallback, useState } from "react";
+import { useCallback, useState, type ReactNode } from "react";
 import Link from "next/link";
 import { ArrowDownRight, ArrowUpRight, CalendarDays, Users } from "lucide-react";
 import { useCurrentUser } from "@/app/components/current-user-provider";
 import { formatMoney } from "@/app/lib/formatters/money";
+import { countLabel, polishPlural } from "@/app/lib/formatters/plural";
+import { clientAttentionHref } from "@/app/lib/owner/client-attention";
 import { usePaymentDateCorrectionRevision } from "@/app/lib/session-corrections";
 import {
   dashboardChange, dashboardClientCount, dashboardJoinedDate, dashboardMonth, getDashboardAttention, getDashboardRecentClients,
@@ -41,6 +43,14 @@ function MetricCard({ label, value, description, change, percent = true, suffix 
   </div>;
 }
 
+function AttentionCard({ count, href, warning = false, children }: {
+  count: number; href: string; warning?: boolean; children: ReactNode;
+}) {
+  const content = <><span aria-hidden="true" className={`${styles.dot} ${warning ? styles.warningDot : ""}`} /><div>{children}</div>{count > 0 ? <ArrowUpRight size={18} aria-hidden="true" className={styles.alertArrow} /> : null}</>;
+  const className = `${styles.card} ${styles.alert}`;
+  return count > 0 ? <Link href={href} prefetch={false} className={`${className} ${styles.alertLink}`}>{content}</Link> : <div className={className}>{content}</div>;
+}
+
 export default function OwnerOverview({ currentPeriod }: { currentPeriod: string }) {
   const { user } = useCurrentUser();
   if (user?.role !== "owner") return <p role="alert">Nie masz dostępu do przeglądu studia.</p>;
@@ -64,7 +74,7 @@ function Overview({ currentPeriod }: { currentPeriod: string }) {
   const summary = useDashboardResource(`summary:${scope}:${period}:${paymentRevision}`, loadSummary);
   const revenue = useDashboardResource(`revenue:${scope}:${period}:${months}:${paymentRevision}`, loadRevenue);
   const clients = useDashboardResource(`clients:${scope}`, loadClients);
-  const attention = useDashboardResource(`attention:${scope}`, loadAttention);
+  const attention = useDashboardResource(`attention:${scope}`, loadAttention, true);
   const stats = summary.data;
   const partial = stats?.isPartial || revenue.data?.items.some(item => item.isPartial);
   const comparison = stats ? `Porównanie z poprzednim miesiącem (${dashboardMonth(stats.previousPeriod)}).${stats.isPartial ? " Dane od początku bieżącego miesiąca porównujemy z pełnym poprzednim miesiącem." : ""}` : "";
@@ -113,10 +123,20 @@ function Overview({ currentPeriod }: { currentPeriod: string }) {
     </div>
     <section aria-labelledby="overview-attention" aria-busy={attention.loading} className={styles.attention}>
       <div className={styles.attentionHeader}><h2 id="overview-attention">Warto sprawdzić</h2><span>Bieżąca sytuacja w studiu</span></div>
-      {attention.loading ? <div className={styles.alerts}>{[0, 1].map(key => <div key={key} className={`${styles.card} ${styles.alert}`}><Skeleton rows={1} /></div>)}</div> : attention.error ? <div className={styles.card}><SectionError message={attention.error} retry={attention.retry} /></div> : attention.data ? <>
+      {attention.loading ? <div className={styles.alerts}>{[0, 1, 2, 3].map(key => <div key={key} className={`${styles.card} ${styles.alert}`}><Skeleton rows={1} /></div>)}</div> : attention.error ? <div className={styles.card}><SectionError message={attention.error} retry={attention.retry} /></div> : attention.data ? <>
         <div className={styles.alerts}>
-          <div className={`${styles.card} ${styles.alert}`}><span className={`${styles.dot} ${styles.warningDot}`} /><div><p><strong>{dashboardClientCount(attention.data.clientsWithoutTraining30Days)}</strong> {attention.data.clientsWithoutTraining30Days === 1 ? "nie trenował" : "nie trenowało"} od {attention.data.inactivityDays} dni.</p></div></div>
-          <div className={`${styles.card} ${styles.alert}`}><span className={styles.dot} /><div><p><strong>{dashboardClientCount(attention.data.clientsWithOneRemainingSession)}</strong> ma ostatni trening w pakiecie.</p>{attention.data.clientsWithOneRemainingSession > 0 ? <small>Warto zaproponować kolejny pakiet</small> : null}</div></div>
+          <AttentionCard count={attention.data.clientsWithoutTraining30Days} href={clientAttentionHref("withoutTraining30Days", selectedLocationId)} warning>
+            <p><strong>{dashboardClientCount(attention.data.clientsWithoutTraining30Days)}</strong> {attention.data.clientsWithoutTraining30Days === 1 ? "nie trenował" : "nie trenowało"} od {attention.data.inactivityDays} dni.</p>
+          </AttentionCard>
+          <AttentionCard count={attention.data.clientsWithOneRemainingSession} href={clientAttentionHref("oneRemainingSession", selectedLocationId)}>
+            <p><strong>{dashboardClientCount(attention.data.clientsWithOneRemainingSession)}</strong> ma ostatni trening w pakiecie.</p>{attention.data.clientsWithOneRemainingSession > 0 ? <small>Warto zaproponować kolejny pakiet</small> : null}
+          </AttentionCard>
+          <AttentionCard count={attention.data.clientsWithExpiredPackage} href={clientAttentionHref("expiredPackage", selectedLocationId)} warning>
+            <p><strong>{dashboardClientCount(attention.data.clientsWithExpiredPackage)}</strong> ma pakiet po terminie.</p>{attention.data.clientsWithExpiredPackage > 0 ? <small>Przedłuż lub zakończ pakiet</small> : null}
+          </AttentionCard>
+          <AttentionCard count={attention.data.newLeads} href="/owner/leads?status=New">
+            <p><strong>{countLabel(attention.data.newLeads, "lead", "leady", "leadów")}</strong> {polishPlural(attention.data.newLeads, "czeka", "czekają", "czeka")} na umówienie konsultacji.</p>{displayScoped ? <small>Całe studio</small> : null}
+          </AttentionCard>
         </div>
         {attention.data.clientsWithoutAttendanceBaseline > 0 ? <p className={styles.note}>Dla {attention.data.clientsWithoutAttendanceBaseline} {attention.data.clientsWithoutAttendanceBaseline === 1 ? "klienta" : "klientów"} brakuje danych do oceny nieaktywności.</p> : null}
       </> : null}

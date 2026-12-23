@@ -13,7 +13,7 @@ function load(path, dependencies = {}, globals = {}) {
   vm.runInNewContext(ts.transpileModule(fs.readFileSync(path, "utf8"), {
     compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.CommonJS, jsx: ts.JsxEmit.ReactJSX, esModuleInterop: true },
   }).outputText, { exports, require: name => name in dependencies ? dependencies[name] : nativeRequire(name),
-    AbortController, AbortSignal, DOMException, URL, Headers, Response, console, ...globals });
+    AbortController, AbortSignal, DOMException, URL, URLSearchParams, Headers, Response, console, ...globals });
   return exports;
 }
 class ApiError extends Error { constructor(status) { super("Raw server error"); this.status = status; } }
@@ -21,6 +21,8 @@ const calls = [];
 const responses = {};
 const backend = { ApiError, backendGet: async (path, query, signal) => { calls.push({ path, query, signal }); return responses[path]; } };
 const api = load("app/lib/owner/dashboard-overview.ts", { "../backend": backend });
+const clientAttention = load("app/lib/owner/client-attention.ts");
+const plural = load("app/lib/formatters/plural.ts");
 const money = load("app/lib/formatters/money.ts");
 const summary = { period: "2026-10", previousPeriod: "2026-09", timeZone: "Europe/Warsaw", asOf: "2026-10-13T10:00:00Z", currency: "PLN", isPartial: true,
   revenue: { current: -140.55, previous: 500, changeAmount: -640.55, changePercent: -128.11 },
@@ -31,7 +33,7 @@ const revenue = { period: "2026-10", months: 12, currency: "PLN", timeZone: "Eur
   average: 4567.89, total: 50000, previousYearTotal: 40000, yearOverYearChangePercent: 25 };
 const clients = [{ id: 7, firstName: "Anna", lastName: "Kowalska", fullName: "Anna Kowalska", joinedAt: null, createdAt: "2026-01-01" },
   { id: 8, firstName: "Michał", lastName: "Nowak", fullName: "Michał Nowak", joinedAt: "2026-10-10T08:00:00Z", createdAt: "2026-01-01" }];
-const attention = { asOf: summary.asOf, inactivityDays: 30, clientsWithoutTraining30Days: 0, clientsWithOneRemainingSession: 9, clientsWithoutAttendanceBaseline: 3 };
+const attention = { asOf: summary.asOf, inactivityDays: 30, clientsWithoutTraining30Days: 0, clientsWithOneRemainingSession: 9, clientsWithExpiredPackage: 4, newLeads: 2, clientsWithoutAttendanceBaseline: 3 };
 const fixtures = { summary, revenue, clients, attention };
 
 for (const [name, invoke, value, query] of [
@@ -85,16 +87,17 @@ const chart = load("app/(app)/owner/components/OverviewRevenueChart.tsx", {
 const info = load("app/(app)/owner/components/OverviewInfo.tsx", { "./owner-overview.module.css": css }).default;
 const MonthPickerStub = props => React.createElement("button", { type: "button", "aria-label": `${props.ariaLabel}: ${props.value}`, "data-min": props.min, "data-max": props.max }, props.icon, props.value);
 const monthPicker = { MonthPicker: MonthPickerStub };
-function overview(overrides = {}, role = "owner", resourceCalls = []) {
+function overview(overrides = {}, role = "owner", resourceCalls = [], locationId = null) {
   const component = load("app/(app)/owner/components/OwnerOverview.tsx", {
     "@/app/components/current-user-provider": { useCurrentUser: () => ({ user: { role } }) },
     "@/app/lib/formatters/money": money, "@/app/lib/owner/dashboard-overview": api,
+    "@/app/lib/owner/client-attention": clientAttention, "@/app/lib/formatters/plural": plural,
     "@/app/lib/session-corrections": { usePaymentDateCorrectionRevision: () => 0 },
-    "@/app/lib/owner/location-filter": { OWNER_LOCATION_ALL: "all", useOwnerLocationFilter: () => ({ selectedLocationId: null }), useOwnerLocationOptions: () => ({ options: [], selectedLocationValue: "all" }) },
+    "@/app/lib/owner/location-filter": { OWNER_LOCATION_ALL: "all", useOwnerLocationFilter: () => ({ selectedLocationId: locationId }), useOwnerLocationOptions: () => ({ options: [], selectedLocationValue: locationId ? String(locationId) : "all" }) },
     "./OverviewInfo": { default: info, __esModule: true }, "./OverviewRevenueChart": { default: chart, __esModule: true }, "./owner-overview.module.css": css, "@/app/components/ui/month-picker": monthPicker,
     "next/link": { default: ({ href, children, ...props }) => React.createElement("a", { href, ...props }, children), __esModule: true },
-    "./use-dashboard-resource": { useDashboardResource: (key, loader) => {
-      const section = key.split(":")[0]; resourceCalls.push({ key, loader });
+    "./use-dashboard-resource": { useDashboardResource: (key, loader, refreshOnReturn) => {
+      const section = key.split(":")[0]; resourceCalls.push({ key, loader, refreshOnReturn });
       return { data: fixtures[section], loading: false, retry() {}, ...overrides[section] };
     } },
   }).default;
@@ -152,14 +155,14 @@ test("chart has Polish months, exact accessible values, range controls and month
   assert.match(html, /sty/);
 });
 
-function hookHarness() {
+function hookHarness(globals = {}) {
   const slots = []; let cursor = 0; let pending = []; let cleanup;
   const react = {
     useState(initial) { const index = cursor++; if (!(index in slots)) slots[index] = initial; return [slots[index], next => { slots[index] = typeof next === "function" ? next(slots[index]) : next; }]; },
     useEffect(effect, deps) { const index = cursor++; const prev = slots[index]; if (!prev || deps.some((value, i) => value !== prev[i])) { slots[index] = deps; pending.push(effect); } },
   };
-  const hook = load("app/(app)/owner/components/use-dashboard-resource.ts", { react, "@/app/lib/owner/dashboard-overview": api }).useDashboardResource;
-  return { render(key, loader) { cursor = 0; const value = hook(key, loader); for (const effect of pending) { cleanup?.(); cleanup = effect(); } pending = []; return value; }, unmount() { cleanup?.(); } };
+  const hook = load("app/(app)/owner/components/use-dashboard-resource.ts", { react, "@/app/lib/owner/dashboard-overview": api }, globals).useDashboardResource;
+  return { render(key, loader, refreshOnReturn = false) { cursor = 0; const value = hook(key, loader, refreshOnReturn); for (const effect of pending) { cleanup?.(); cleanup = effect(); } pending = []; return value; }, unmount() { cleanup?.(); } };
 }
 const flush = () => new Promise(resolve => setImmediate(resolve));
 test("changing month/range cancels old requests, hides stale values and retries independently", async () => {
@@ -251,6 +254,7 @@ test("month and 6/12 controls request selected periods while clients and alerts 
     react: fakeReact,
     "@/app/components/current-user-provider": { useCurrentUser: () => ({ user: { role: "owner" } }) },
     "@/app/lib/formatters/money": money, "@/app/lib/owner/dashboard-overview": api,
+    "@/app/lib/owner/client-attention": clientAttention, "@/app/lib/formatters/plural": plural,
     "@/app/lib/session-corrections": { usePaymentDateCorrectionRevision: () => 0 },
     "@/app/lib/owner/location-filter": { OWNER_LOCATION_ALL: "all", useOwnerLocationFilter: () => ({ selectedLocationId: null }), useOwnerLocationOptions: () => ({ options: [], selectedLocationValue: "all" }) },
     "./OverviewInfo": { default: info, __esModule: true }, "./OverviewRevenueChart": { default: chart, __esModule: true }, "./owner-overview.module.css": css, "@/app/components/ui/month-picker": monthPicker,
@@ -331,4 +335,48 @@ test("dashboard reads send the selected location and omit it for all locations",
   calls.length = 0;
   await api.getDashboardAttention(undefined, null);
   assert.equal(calls[0].query, undefined);
+});
+
+test("attention cards open clean server filters with the dashboard scope, leads always cover the studio", () => {
+  const html = overview({ attention: { data: { ...attention, clientsWithoutTraining30Days: 3 } } }, "owner", [], 2);
+  for (const filter of ["withoutTraining30Days", "oneRemainingSession", "expiredPackage"]) {
+    assert.ok(html.includes(`href="/owner/clients?attention=${filter}&amp;locationId=2"`));
+  }
+  assert.match(html, /href="\/owner\/leads\?status=New"/);
+  assert.match(html, /2 leady[\s\S]*?czekają na umówienie konsultacji\.[\s\S]*?Całe studio/);
+  assert.match(html, /4 klientów[\s\S]*?ma pakiet po terminie/);
+  const all = overview();
+  assert.match(all, /href="\/owner\/clients\?attention=oneRemainingSession"/);
+  assert.doesNotMatch(all, /locationId=/);
+});
+
+test("zero attention counts render no navigation targets", () => {
+  const html = overview({ attention: { data: { ...attention, clientsWithoutTraining30Days: 0, clientsWithOneRemainingSession: 0, clientsWithExpiredPackage: 0, newLeads: 0 } } });
+  assert.doesNotMatch(html, /href="[^\"]*(?:attention=|status=New)/);
+  assert.match(html, /0 klientów[\s\S]*?ma pakiet po terminie/);
+  assert.match(html, /0 leadów/);
+});
+
+test("attention opts into refreshing on return; restored pages and visible tabs reload current counts", async () => {
+  const resources = []; overview({}, "owner", resources);
+  assert.equal(resources.find(resource => resource.key.startsWith("attention:")).refreshOnReturn, true);
+  const window = new EventTarget(), document = new EventTarget();
+  document.visibilityState = "hidden";
+  let reads = 0;
+  const loader = async () => ++reads;
+  const harness = hookHarness({ window, document });
+  harness.render("attention:all", loader, true); await flush();
+  assert.equal(harness.render("attention:all", loader, true).data, 1);
+  const restored = new Event("pageshow"); Object.defineProperty(restored, "persisted", { value: true });
+  window.dispatchEvent(restored);
+  harness.render("attention:all", loader, true); await flush();
+  assert.equal(harness.render("attention:all", loader, true).data, 2);
+  document.dispatchEvent(new Event("visibilitychange"));
+  harness.render("attention:all", loader, true); assert.equal(reads, 2);
+  document.visibilityState = "visible"; document.dispatchEvent(new Event("visibilitychange"));
+  harness.render("attention:all", loader, true); await flush();
+  assert.equal(harness.render("attention:all", loader, true).data, 3);
+  harness.unmount();
+  window.dispatchEvent(restored); document.dispatchEvent(new Event("visibilitychange"));
+  assert.equal(reads, 3);
 });

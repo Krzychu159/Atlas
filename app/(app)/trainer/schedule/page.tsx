@@ -185,7 +185,7 @@ export default function TrainerSchedulePage() {
       if (values.participantIds.some(id => !clients.some(client => client.id === Number(id)))) throw new Error("Wybierz uczestników z listy swoich klientów.");
       const sessionsCharged = Number(values.newParticipantSessionsCharged);
       if (!consultation && values.participantIds.length && (!values.newParticipantSessionsCharged?.trim() || !Number.isSafeInteger(sessionsCharged) || sessionsCharged < 0)) throw new Error("Podaj poprawną liczbę wejść na uczestnika.");
-      const formPayload = toSessionPayload(values, null);
+      const formPayload = toSessionPayload(values, null, false);
       const payload: TrainerSessionPayload = {
         title: values.title.trim() || (consultation ? "Konsultacja" : ""), note: values.note.trim() || null,
         startAt: formPayload.startAt, endAt: formPayload.endAt,
@@ -238,7 +238,7 @@ export default function TrainerSchedulePage() {
       if (session.status === "Completed" && !values.correctionReason?.trim()) throw new Error("Podaj powód korekty.");
       // A planned consultation is completed through the dedicated endpoint after saving other edits.
       const completingConsultation = consultation && session.status !== "Completed" && values.status === "Completed";
-      const payload = toSessionPayload(completingConsultation ? { ...values, status: session.status || "" } : values, session);
+      const payload = toSessionPayload(completingConsultation ? { ...values, status: session.status || "" } : values, session, false);
       if (values.participantsEdited && !consultation) {
         if (!session.participants) throw new Error("Lista uczestników jest niedostępna. Odśwież zajęcia przed zmianą zapisów.");
         const oldIds = new Set((session.participants || []).map(participant => participant.clientId));
