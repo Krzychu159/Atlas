@@ -178,6 +178,7 @@ function modalFixture(entities) {
   }, { setTimeout: h.window.setTimeout, clearTimeout: h.window.clearTimeout });
   const Modal = load("app/(app)/owner/expenses/components/ExpenseReportModal.tsx", {
     react: h.react, "../../components/use-owner-read": reader,
+    "@/app/lib/formatters/month": load("app/lib/formatters/month.ts"),
     "@/app/lib/owner/payment-configuration": { getPaymentConfiguration: async () => ({ legalEntities: entities }) },
     "@/app/lib/owner/expense-report": { ...helpers, getPreviousExpenseMonth: () => "2026-11", getExpenseMonthlyReport: (query, signal) => {
       const request = { query, signal, ...deferred() }; requests.push(request); return request.promise;
@@ -196,10 +197,11 @@ test("report picker includes inactive companies, auto-selects one and rejects st
   render(); h.commit(); await settle(); let tree = render(); h.commit(); await settle();
   assert.equal(requests.length, 1);
   assert.equal(requests[0].query.legalEntityId, 3);
-  const selector = find(tree, node => node.props.label === "Działalność");
-  assert.match(selector.props.options[1].label, /NIP 1234567890.*Nieaktywna/);
+  const selector = find(tree, node => node.type === "select");
+  const option = find(tree, node => node.type === "option" && node.props.value === "3");
+  assert.match(renderToStaticMarkup(option), /NIP 1234567890.*Nieaktywna/);
   assert.equal(selector.props.value, "3");
-  const monthInput = () => find(render(), node => node.props.type === "month");
+  const monthInput = () => find(render(), node => node.props.ariaLabel === "Miesiąc");
   monthInput().props.onChange("2026-10"); tree = render(); h.commit(); await settle();
   assert.equal(requests[0].signal.aborted, true);
   assert.equal(find(tree, node => node.props.report)?.props.report, undefined);
@@ -217,8 +219,8 @@ test("report retries and edits refresh the selected company/month without resett
   const { h, requests, render, props } = fixture;
   render(); h.commit(); await settle(); let tree = render(); h.commit(); await settle();
   assert.equal(requests.length, 0);
-  find(tree, node => node.props.label === "Działalność").props.onChange("7");
-  find(tree, node => node.props.type === "month").props.onChange("2026-10");
+  find(tree, node => node.type === "select").props.onChange({ target: { value: "7" } });
+  find(tree, node => node.props.ariaLabel === "Miesiąc").props.onChange("2026-10");
   render(); h.commit(); await settle();
   requests[0].reject(new Error("Internal failure")); await settle(); tree = render();
   const failure = find(tree, node => node.props.error);
@@ -230,7 +232,7 @@ test("report retries and edits refresh the selected company/month without resett
   props.revision++;
   render(); h.commit(); await settle();
   assert.deepEqual(plain(requests[2].query), { legalEntityId: 7, year: 2026, month: 10 });
-  assert.equal(find(render(), node => node.props.type === "month").props.value, "2026-10");
+  assert.equal(find(render(), node => node.props.ariaLabel === "Miesiąc").props.value, "2026-10");
   h.unmount();
 });
 
@@ -296,7 +298,7 @@ test("monthly download runs once, freezes selection and exposes actual skipped f
   const result = find(render(), node => node.props.result)?.props.result;
   assert.equal(result.documentCount, 2);
   assert.equal(result.skippedDocuments[0].status, "Failed");
-  find(render(), node => node.props.type === "month").props.onChange("2026-10");
+  find(render(), node => node.props.ariaLabel === "Miesiąc").props.onChange("2026-10");
   assert.equal(find(render(), node => node.props.result), null);
   h.unmount();
 });
@@ -313,6 +315,23 @@ test("cancelled and unmounted monthly downloads never save late responses", asyn
     assert.equal(savedFiles.length, 0);
     if (!close) h.unmount();
   }
+});
+
+test("month navigation changes the report year across January and respects the supported bounds", async () => {
+  const { h, render, requests } = await downloadableFixture();
+  find(render(), node => node.props.ariaLabel === "Miesiąc").props.onChange("2027-01");
+  render(); h.commit(); await settle();
+  find(render(), node => node.props["aria-label"] === "Poprzedni miesiąc").props.onClick();
+  render(); h.commit(); await settle();
+  assert.deepEqual(plain(requests.at(-1).query), { legalEntityId: 3, year: 2026, month: 12 });
+  find(render(), node => node.props["aria-label"] === "Następny miesiąc").props.onClick();
+  render(); h.commit(); await settle();
+  assert.deepEqual(plain(requests.at(-1).query), { legalEntityId: 3, year: 2027, month: 1 });
+  find(render(), node => node.props.ariaLabel === "Miesiąc").props.onChange("2000-01");
+  assert.equal(find(render(), node => node.props["aria-label"] === "Poprzedni miesiąc").props.disabled, true);
+  find(render(), node => node.props.ariaLabel === "Miesiąc").props.onChange("2100-12");
+  assert.equal(find(render(), node => node.props["aria-label"] === "Następny miesiąc").props.disabled, true);
+  h.unmount();
 });
 
 test("packet result distinguishes an incomplete PDF from unavailable metadata and links exact failed attachments", () => {

@@ -1,10 +1,10 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
-import { Download, LoaderCircle, RefreshCw } from "lucide-react";
+import { ChevronDown, ChevronLeft, ChevronRight, Download, LoaderCircle, RefreshCw } from "lucide-react";
 import { Button, ButtonLink } from "@/app/components/ui/button";
-import { CustomSelect } from "@/app/components/ui/custom-select";
-import { TextField } from "@/app/components/ui/input";
+import { MonthPicker } from "@/app/components/ui/month-picker";
+import { shiftMonthValue } from "@/app/lib/formatters/month";
 import { ModalFooter, ModalHeader, ModalOverlay } from "@/app/components/ui/modal";
 import { getPaymentConfiguration } from "@/app/lib/owner/payment-configuration";
 import { downloadExpenseMonthlyReport, expensePacketFileName, getExpenseMonthlyReport, getPreviousExpenseMonth, parseExpenseReportMonth } from "@/app/lib/owner/expense-report";
@@ -49,6 +49,8 @@ export default function ExpenseReportModal({ categories, revision, editingExpens
   const currentDownload = download?.scope === scope ? download : null;
   const downloading = Boolean(currentDownload?.loading);
   const canDownload = enabled && !report.loading && !report.error && (report.data?.documentCount ?? 0) > 0;
+  const previousMonth = shiftMonthValue(monthValue, -1);
+  const nextMonth = shiftMonthValue(monthValue, 1);
 
   useEffect(() => () => controller.current?.abort(), []);
 
@@ -85,19 +87,50 @@ export default function ExpenseReportModal({ categories, revision, editingExpens
         <div className="shrink-0 border-b border-white/5 px-4 py-4 sm:px-5">
           <ModalHeader title="Dokumenty dla księgowej" onClose={onClose} />
         </div>
-        <div className="min-h-0 flex-1 space-y-4 overflow-y-auto p-4 sm:px-5">
+        <div className="shrink-0 border-b border-white/5 p-4 sm:px-5">
           <OwnerReadState loading={companies.loading} error={companies.error} retry={companies.retry} label="Pobieranie działalności…" />
-          {companies.data && !companies.error ? entities.length ? <>
-            <fieldset disabled={downloading} className="grid gap-3 disabled:opacity-60 sm:grid-cols-[minmax(0,1fr)_175px]">
-              <CustomSelect label="Działalność" value={selection} onChange={setSelectedEntity}
-                options={[
-                  { value: "", label: "Wybierz działalność" },
-                  ...entities.map(entity => ({ value: String(entity.id),
-                    label: `${entity.name}${entity.nip ? ` · NIP ${entity.nip}` : ""}${entity.isActive ? "" : " · Nieaktywna"}` })),
-                ]} />
-              <TextField label="Miesiąc" type="month" min="2000-01" max="2100-12" value={monthValue}
-                onChange={setMonthValue} error={period ? null : "Wybierz miesiąc i rok od 2000 do 2100."} />
+          {companies.data && !companies.error && entities.length ? (
+            <fieldset disabled={downloading} className="grid min-w-0 gap-3 disabled:opacity-60 sm:grid-cols-[minmax(0,1fr)_235px]">
+              <label className="block min-w-0">
+                <span className="mb-1.5 block text-[11px] font-semibold uppercase tracking-wider text-on-surface-label">Działalność</span>
+                <span className="relative block">
+                  <select value={selection} onChange={event => setSelectedEntity(event.target.value)}
+                    className="h-11 w-full min-w-0 appearance-none truncate rounded-[var(--radius-lg)] border border-white/7 bg-surface-container-lowest pl-3 pr-9 text-sm font-semibold text-on-surface outline-none transition focus:border-primary-light/40 md:h-10">
+                    <option value="">Wybierz działalność</option>
+                    {entities.map(entity => <option key={entity.id} value={String(entity.id)}>
+                      {entity.name}{entity.nip ? ` · NIP ${entity.nip}` : ""}{entity.isActive ? "" : " · Nieaktywna"}
+                    </option>)}
+                  </select>
+                  <ChevronDown size={15} aria-hidden="true" className="pointer-events-none absolute right-3 top-1/2 -translate-y-1/2 text-on-surface-muted" />
+                </span>
+              </label>
+              <div className="min-w-0">
+                <span aria-hidden="true" className="mb-1.5 block text-[11px] font-semibold uppercase tracking-wider text-on-surface-label">Miesiąc</span>
+                <div role="group" aria-label="Miesiąc zestawienia" className="flex h-11 min-w-0 items-center rounded-[var(--radius-lg)] border border-white/7 bg-surface-container-lowest md:h-10">
+                  <button type="button" aria-label="Poprzedni miesiąc" title="Poprzedni miesiąc"
+                    disabled={downloading || !previousMonth || previousMonth < "2000-01"}
+                    onClick={() => { if (previousMonth) setMonthValue(previousMonth); }}
+                    className="flex h-full w-9 shrink-0 items-center justify-center rounded-l-[var(--radius-lg)] text-on-surface-muted hover:bg-white/5 hover:text-on-surface disabled:opacity-30">
+                    <ChevronLeft size={16} />
+                  </button>
+                  <div className="min-w-0 flex-1">
+                    <MonthPicker ariaLabel="Miesiąc" value={monthValue} onChange={setMonthValue} min="2000-01" max="2100-12"
+                      disabled={downloading} align="end" icon={null}
+                      className="h-10 w-full truncate rounded-[var(--radius-md)] px-1 text-center text-sm font-semibold text-on-surface outline-none transition hover:text-primary-light focus-visible:shadow-[0_0_0_2px_var(--color-primary-light)] disabled:opacity-60" />
+                  </div>
+                  <button type="button" aria-label="Następny miesiąc" title="Następny miesiąc"
+                    disabled={downloading || !nextMonth || nextMonth > "2100-12"}
+                    onClick={() => { if (nextMonth) setMonthValue(nextMonth); }}
+                    className="flex h-full w-9 shrink-0 items-center justify-center rounded-r-[var(--radius-lg)] text-on-surface-muted hover:bg-white/5 hover:text-on-surface disabled:opacity-30">
+                    <ChevronRight size={16} />
+                  </button>
+                </div>
+              </div>
             </fieldset>
+          ) : null}
+        </div>
+        <div className="min-h-0 flex-1 space-y-4 overflow-y-auto p-4 sm:px-5">
+          {companies.data && !companies.error ? entities.length ? <>
             <div className="flex items-center justify-between gap-2">
               <p className="text-[11px] leading-5 text-on-surface-muted">Wszystkie lokalizacje, również wydatki bez lokalizacji</p>
               {enabled ? <button type="button" onClick={() => { setDownload(null); report.retry(); }} disabled={report.loading || downloading}
