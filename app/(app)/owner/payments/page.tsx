@@ -46,7 +46,7 @@ import {
 import { listUrlKey, readOption, readPositiveInt, useListScrollRestoration, useListUrlSync } from "../components/list-url-state";
 import { parseMonthValue } from "@/app/lib/formatters/month";
 import { getTrainers } from "@/app/lib/owner/trainers";
-import { PaymentTotalsFooter } from "./components/PaymentTotalsFooter";
+import { PaymentTotalsSummary } from "./components/PaymentTotalsSummary";
 
 type PaymentAction = "confirm" | "issueReceipt" | "cancelReceipt";
 
@@ -153,6 +153,7 @@ function OwnerPaymentsPageContent({
   } | null>(null);
   const [rejectReason, setRejectReason] = useState("");
   const [reversalReason, setReversalReason] = useState("");
+  const [paymentSummaryExpanded, setPaymentSummaryExpanded] = useState(true);
   const searchParams = useSearchParams();
   const [filters, setFilters] = useState<PaymentFiltersValue>(
     () => paymentFiltersFromUrl(searchParams),
@@ -417,6 +418,15 @@ function OwnerPaymentsPageContent({
         </Button>
       </div>
 
+      {owner ? (
+        <PaymentTotalsSummary
+          totals={!loading && !readError ? list.data?.totals : undefined}
+          loading={loading}
+          expanded={paymentSummaryExpanded}
+          onExpandedChange={setPaymentSummaryExpanded}
+        />
+      ) : null}
+
       <PaymentFilters
         serverPagination={owner}
         value={filters}
@@ -465,10 +475,6 @@ function OwnerPaymentsPageContent({
             setReversalReason("");
           }}
         /> : null}
-
-        {owner && !loading && !readError && list.data ? (
-          <PaymentTotalsFooter totals={list.data.totals} />
-        ) : null}
 
         {!loading && !readError && (totalItems ?? 0) > 0 ? (
           <PaymentPagination

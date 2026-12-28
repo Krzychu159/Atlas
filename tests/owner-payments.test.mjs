@@ -7,10 +7,10 @@ import { load, hooks, find, deferred, settle } from "./owner-read-harness.mjs";
 const month = load("app/lib/formatters/month.ts");
 const filtersModule = load("app/(app)/owner/payments/components/PaymentFilters.tsx", { "@/app/lib/formatters/month": month });
 const { paymentListQuery } = load("app/lib/owner/payment-list-query.ts", { "../formatters/month": month });
-const { PaymentTotalsFooter } = load("app/(app)/owner/payments/components/PaymentTotalsFooter.tsx");
+const { PaymentTotalsSummary } = load("app/(app)/owner/payments/components/PaymentTotalsSummary.tsx");
 const totals = [{ currency: "PLN", confirmedCount: 44, confirmedAmount: 18450, pendingCount: 3, pendingAmount: 1200, excludedCount: 1, excludedAmount: 400 }];
 const zeroTotals = [{ currency: "PLN", confirmedCount: 0, confirmedAmount: 0, pendingCount: 0, pendingAmount: 0, excludedCount: 0, excludedAmount: 0 }];
-const footerText = value => renderToStaticMarkup(React.createElement(PaymentTotalsFooter, { totals: value })).replace(/<[^>]+>/g, " ").replace(/\s+/g, " ");
+const summaryText = value => renderToStaticMarkup(React.createElement(PaymentTotalsSummary, { totals: value, loading: false, expanded: true, onExpandedChange() {} })).replace(/<[^>]+>/g, " ").replace(/\s+/g, " ");
 
 test("receipt choices preserve false on the wire, omit the default and never add receiptStatus", async () => {
   const requests = [], signal = new AbortController().signal;
@@ -64,7 +64,7 @@ function paymentsFixture(search = "", response = query => ({ items: [{ id: query
     "@/app/lib/owner/payment-list-query": { paymentListQuery },
     "@/app/lib/formatters/month": month,
     "./components/PaymentFilters": filtersModule,
-    "./components/PaymentTotalsFooter": { PaymentTotalsFooter },
+    "./components/PaymentTotalsSummary": { PaymentTotalsSummary },
     "../components/use-owner-read": reader,
     "../components/list-url-state": { ...urlState, useListUrlSync: params => urls.push(params), useListScrollRestoration() {} },
     "@/app/lib/owner/billing": { getOwnerPayments: async query => { queries.push(query); return state.response(query); } },
@@ -74,8 +74,8 @@ function paymentsFixture(search = "", response = query => ({ items: [{ id: query
   const render = () => { const element = root(); return h.render(element.type, element.props); };
   const flush = async () => { render(); h.commit(); h.timers(); await settle(); return render(); };
   const filter = tree => find(tree, node => node.props.value?.hasReceipt !== undefined);
-  const footer = tree => find(tree, node => node.type === PaymentTotalsFooter);
-  return { h, render, flush, filter, footer, queries, urls, state };
+  const summary = tree => find(tree, node => node.type === PaymentTotalsSummary);
+  return { h, render, flush, filter, summary, queries, urls, state };
 }
 
 test("receipt filter restores from the address, combines with status and resets page; clearing omits it", async () => {
@@ -102,15 +102,15 @@ test("receipt filter restores from the address, combines with status and resets 
 test("pagination and sorting keep the whole response totals, even when visible items have different amounts", async () => {
   const f = paymentsFixture();
   let tree = await f.flush();
-  assert.equal(f.footer(tree).props.totals, totals);
+  assert.equal(f.summary(tree).props.totals, totals);
   find(tree, node => typeof node.props.onPageChange === "function").props.onPageChange(2);
   tree = await f.flush();
   assert.equal(f.queries.at(-1).page, 2);
-  assert.equal(f.footer(tree).props.totals, totals);
+  assert.equal(f.summary(tree).props.totals, totals);
   f.filter(tree).props.onChange({ ...f.filter(tree).props.value, sortBy: "amountDesc" });
   tree = await f.flush();
   assert.equal(f.queries.at(-1).sort, "amountDesc");
-  assert.equal(f.footer(tree).props.totals, totals);
+  assert.equal(f.summary(tree).props.totals, totals);
   assert.equal(f.queries.length, 3, "the totals do not trigger separate reads");
   f.h.unmount();
 });
@@ -122,21 +122,21 @@ test("empty list retains a zero summary, and filtering never shows the previous 
   f.state.response = () => pending.promise;
   f.filter(tree).props.onChange({ ...f.filter(tree).props.value, hasReceipt: "false" });
   tree = await f.flush();
-  assert.equal(f.footer(tree), null);
+  assert.equal(f.summary(tree).props.totals, undefined);
   pending.resolve({ items: [], page: 1, pageSize: 25, totalCount: 0, totalPages: 0, totals: zeroTotals });
   await settle();
   tree = f.render();
-  assert.equal(f.footer(tree).props.totals, zeroTotals);
+  assert.equal(f.summary(tree).props.totals, zeroTotals);
   assert.equal(find(tree, node => typeof node.props.onPageChange === "function"), null);
   f.state.response = () => { throw new Error("offline"); };
   await find(tree, node => node.props.children === "Odśwież").props.onClick();
-  assert.equal(f.footer(f.render()), null);
+  assert.equal(f.summary(f.render()).props.totals, undefined);
   f.h.unmount();
 });
 
 test("summary formats confirmed, pending and excluded amounts and keeps currencies on separate rows", () => {
   const values = [...totals, { ...zeroTotals[0], currency: "EUR", confirmedCount: 1, confirmedAmount: 200 }];
-  const text = footerText(values);
+  const text = summaryText(values);
   assert.match(text, /Suma: 18\s?450,00 zł \(44 wpłaty\)/);
   assert.match(text, /Oczekujące: 1\s?200,00 zł \(3\)/);
   assert.match(text, /Odrzucone, anulowane i cofnięte: 400,00 zł \(1\)/);
@@ -146,14 +146,14 @@ test("summary formats confirmed, pending and excluded amounts and keeps currenci
 });
 
 test("zero and pending-only summaries always show the confirmed sum and hide unused secondary amounts", () => {
-  const empty = footerText(zeroTotals);
+  const empty = summaryText(zeroTotals);
   assert.match(empty, /Suma: 0,00 zł \(0 wpłat\)/);
   assert.doesNotMatch(empty, /Oczekujące:|Odrzucone, anulowane i cofnięte:/);
-  const pending = footerText([{ ...zeroTotals[0], pendingCount: 2, pendingAmount: 150 }]);
+  const pending = summaryText([{ ...zeroTotals[0], pendingCount: 2, pendingAmount: 150 }]);
   assert.match(pending, /Suma: 0,00 zł/);
   assert.match(pending, /Oczekujące: 150,00 zł \(2\)/);
   assert.doesNotMatch(pending, /Odrzucone, anulowane i cofnięte:/);
   for (const [confirmedCount, label] of [[1, "wpłata"], [2, "wpłaty"], [12, "wpłat"], [22, "wpłaty"], [114, "wpłat"]]) {
-    assert.ok(footerText([{ ...zeroTotals[0], confirmedCount }]).includes(`(${confirmedCount} ${label})`));
+    assert.ok(summaryText([{ ...zeroTotals[0], confirmedCount }]).includes(`(${confirmedCount} ${label})`));
   }
 });
