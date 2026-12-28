@@ -9,8 +9,6 @@ import { CustomSelect } from "@/app/components/ui/custom-select";
 import { getLocations, type Location } from "@/app/lib/owner/locations";
 import {
   deleteExpense,
-  deleteExpenseAttachment,
-  downloadExpenseAttachment,
   getExpense,
   getExpenseCategories,
   getExpensePaymentStatuses,
@@ -29,6 +27,7 @@ import ExpenseFilters, {
   type ExpenseFiltersValue,
 } from "./components/ExpenseFilters";
 import ExpenseFormModal from "./components/ExpenseFormModal";
+import ExpenseReportModal from "./components/ExpenseReportModal";
 import ExpensesList from "./components/ExpensesList";
 import ExpenseStats from "./components/ExpenseStats";
 import { useOwnerRead } from "../components/use-owner-read";
@@ -44,7 +43,6 @@ import {
 } from "./expense-config";
 
 type DeleteTarget = {
-  type: "expense" | "attachment";
   expense: CompanyExpense;
 };
 
@@ -90,6 +88,9 @@ function OwnerExpensesPageContent({ locationId }: { locationId: number | null })
   const [legalEntities, setLegalEntities] = useState<LegalEntityOption[]>([]);
   const [advancedFiltersOpen, setAdvancedFiltersOpen] = useState(false);
   const [formOpen, setFormOpen] = useState(false);
+  const [formSection, setFormSection] = useState<"details" | "documents">("details");
+  const [reportOpen, setReportOpen] = useState(false);
+  const [reportRevision, setReportRevision] = useState(0);
   const [editingExpense, setEditingExpense] = useState<CompanyExpense | null>(null);
   const [loadingExpenseId, setLoadingExpenseId] = useState<number | null>(null);
   const [processingId, setProcessingId] = useState<number | null>(null);
@@ -192,11 +193,12 @@ function OwnerExpensesPageContent({ locationId }: { locationId: number | null })
     setPage(1);
   }
 
-  async function handleOpenEdit(expense: CompanyExpense) {
+  async function handleOpenEdit(expense: Pick<CompanyExpense, "id">, section: "details" | "documents" = "details") {
     try {
       setLoadingExpenseId(expense.id);
       const current = await getExpense(expense.id);
       setEditingExpense(current);
+      setFormSection(section);
       setLegalEntities((known) =>
         mergeLegalEntities(known, [
           {
@@ -232,49 +234,20 @@ function OwnerExpensesPageContent({ locationId }: { locationId: number | null })
     }
   }
 
-  async function handleDownload(expense: CompanyExpense) {
-    try {
-      setProcessingId(expense.id);
-      const { blob, fileName } = await downloadExpenseAttachment(expense.id);
-      downloadBlob(blob, fileName || expense.attachmentFileName || "faktura");
-      showOwnerSuccess("Załącznik został pobrany.", { id: `expense-download-${expense.id}` });
-    } catch (error) {
-      showOwnerError(error, "Nie udało się pobrać załącznika.", {
-        id: `expense-download-error-${expense.id}`,
-      });
-    } finally {
-      setProcessingId(null);
-    }
-  }
-
   async function handleConfirmDelete() {
     if (!deleteTarget) return;
     const target = deleteTarget;
 
     try {
       setProcessingId(target.expense.id);
-      if (target.type === "expense") {
-        await deleteExpense(
-          target.expense.id,
-          target.expense.isRecurring ? Number(deleteRecurrenceScope) : null,
-        );
-        showOwnerSuccess("Wydatek został usunięty.", {
-          id: `expense-delete-${target.expense.id}`,
-        });
-      } else {
-        await deleteExpenseAttachment(target.expense.id);
-        showOwnerSuccess("Załącznik został usunięty.", {
-          id: `expense-attachment-delete-${target.expense.id}`,
-        });
-      }
+      await deleteExpense(target.expense.id, target.expense.isRecurring ? Number(deleteRecurrenceScope) : null);
+      showOwnerSuccess("Wydatek został usunięty.", { id: `expense-delete-${target.expense.id}` });
       setDeleteTarget(null);
       await loadData();
     } catch (error) {
       showOwnerError(
         error,
-        target.type === "expense"
-          ? "Nie udało się usunąć wydatku."
-          : "Nie udało się usunąć załącznika.",
+        "Nie udało się usunąć wydatku.",
         { id: `expense-delete-error-${target.expense.id}` },
       );
     } finally {
@@ -298,7 +271,16 @@ function OwnerExpensesPageContent({ locationId }: { locationId: number | null })
             Kontroluj koszty, terminy płatności i dokumenty przypisane do firm oraz lokalizacji.
           </p>
         </div>
-        <div className="flex gap-2">
+        <div className="flex flex-wrap gap-2">
+          <Button
+            type="button"
+            variant="secondary"
+            icon={<ReceiptText size={17} />}
+            onClick={() => setReportOpen(true)}
+            className="w-full sm:w-auto"
+          >
+            Dokumenty dla księgowej
+          </Button>
           <Button
             type="button"
             variant="secondary"
@@ -313,6 +295,7 @@ function OwnerExpensesPageContent({ locationId }: { locationId: number | null })
             icon={<Plus size={17} />}
             onClick={() => {
               setEditingExpense(null);
+              setFormSection("details");
               setFormOpen(true);
             }}
             className="flex-1 sm:flex-none"
@@ -382,22 +365,26 @@ function OwnerExpensesPageContent({ locationId }: { locationId: number | null })
         onPageChange={setPage}
         onAdd={() => {
           setEditingExpense(null);
+          setFormSection("details");
           setFormOpen(true);
         }}
         onEdit={(expense) => void handleOpenEdit(expense)}
         onMarkPaid={(expense) => void handleMarkPaid(expense)}
-        onDownload={(expense) => void handleDownload(expense)}
+        onDocuments={(expense) => void handleOpenEdit(expense, "documents")}
         onDelete={(expense) => {
           setDeleteRecurrenceScope("0");
-          setDeleteTarget({ type: "expense", expense });
-        }}
-        onDeleteAttachment={(expense) => {
-          setDeleteRecurrenceScope("0");
-          setDeleteTarget({ type: "attachment", expense });
+          setDeleteTarget({ expense });
         }}
       /> : null}
 
       {/* Sekcja: Formularz i potwierdzenia */}
+      {reportOpen ? <ExpenseReportModal
+        categories={categories}
+        revision={reportRevision}
+        editingExpenseId={loadingExpenseId}
+        onEditExpense={(id) => void handleOpenEdit({ id }, "documents")}
+        onClose={() => setReportOpen(false)}
+      /> : null}
       <ExpenseFormModal
         open={formOpen}
         expense={editingExpense}
@@ -407,26 +394,26 @@ function OwnerExpensesPageContent({ locationId }: { locationId: number | null })
         legalEntities={legalEntities}
         locations={locations}
         defaultRecurring={view === "recurring"}
+        initialSection={formSection}
         onClose={() => {
           setFormOpen(false);
           setEditingExpense(null);
         }}
-        onSaved={() => void loadData()}
+        onSaved={() => {
+          setReportRevision(current => current + 1);
+          void loadData();
+        }}
       />
       <ExpenseConfirmModal
         open={deleteTarget !== null}
-        title={deleteTarget?.type === "attachment" ? "Usunąć załącznik?" : "Usunąć wydatek?"}
-        description={
-          deleteTarget?.type === "attachment"
-            ? `Plik „${deleteTarget.expense.attachmentFileName || "załącznik"}” zostanie trwale odłączony od dokumentu.`
-            : `Dokument kontrahenta „${deleteTarget?.expense.vendorName || ""}” zostanie trwale usunięty z ewidencji.`
-        }
-        confirmLabel={deleteTarget?.type === "attachment" ? "Usuń załącznik" : "Usuń wydatek"}
+        title="Usunąć wydatek?"
+        description={`Wydatek kontrahenta „${deleteTarget?.expense.vendorName || ""}” i jego dokumenty zostaną trwale usunięte.`}
+        confirmLabel="Usuń wydatek"
         isProcessing={deleteTarget ? processingId === deleteTarget.expense.id : false}
         onClose={() => setDeleteTarget(null)}
         onConfirm={() => void handleConfirmDelete()}
       >
-        {deleteTarget?.type === "expense" && deleteTarget.expense.isRecurring ? (
+        {deleteTarget?.expense.isRecurring ? (
           <div>
             <p className="text-label text-on-surface-muted">Zakres usuwania</p>
             <CustomSelect
@@ -491,15 +478,4 @@ function mergeLegalEntities(current: LegalEntityOption[], incoming: LegalEntityO
   return Array.from(merged, ([id, name]) => ({ id, name })).sort((a, b) =>
     a.name.localeCompare(b.name, "pl"),
   );
-}
-
-function downloadBlob(blob: Blob, fileName: string) {
-  const objectUrl = URL.createObjectURL(blob);
-  const link = document.createElement("a");
-  link.href = objectUrl;
-  link.download = fileName;
-  document.body.appendChild(link);
-  link.click();
-  link.remove();
-  window.setTimeout(() => URL.revokeObjectURL(objectUrl), 1_000);
 }

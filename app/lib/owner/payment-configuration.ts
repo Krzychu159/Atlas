@@ -78,8 +78,8 @@ export type PaymentConfigurationLocation = {
   createdAt: string;
 };
 
-export function getPaymentConfiguration() {
-  return backendGet<PaymentConfiguration>("billing/payment-configuration");
+export function getPaymentConfiguration(signal?: AbortSignal) {
+  return backendGet<PaymentConfiguration>("billing/payment-configuration", undefined, signal);
 }
 
 export function createLegalEntity(payload: LegalEntityPayload) {

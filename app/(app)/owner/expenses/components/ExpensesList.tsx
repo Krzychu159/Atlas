@@ -4,7 +4,6 @@ import { useState, type ReactNode } from "react";
 import {
   CalendarClock,
   Check,
-  Download,
   Edit3,
   FileText,
   LoaderCircle,
@@ -17,6 +16,7 @@ import {
 import { Button } from "@/app/components/ui/button";
 import { formatMoney } from "@/app/lib/formatters/money";
 import type { CompanyExpense } from "@/app/lib/owner/expenses";
+import { getExpenseDocumentCount, expenseDocumentCountLabel } from "@/app/lib/owner/expense-documents";
 import {
   formatExpenseDate,
   getDictionaryLabel,
@@ -40,9 +40,8 @@ type ExpensesListProps = {
   onAdd: () => void;
   onEdit: (expense: CompanyExpense) => void;
   onMarkPaid: (expense: CompanyExpense) => void;
-  onDownload: (expense: CompanyExpense) => void;
+  onDocuments: (expense: CompanyExpense) => void;
   onDelete: (expense: CompanyExpense) => void;
-  onDeleteAttachment: (expense: CompanyExpense) => void;
 };
 
 // Sekcja: Lista dokumentów kosztowych
@@ -61,9 +60,8 @@ export default function ExpensesList({
   onAdd,
   onEdit,
   onMarkPaid,
-  onDownload,
+  onDocuments,
   onDelete,
-  onDeleteAttachment,
 }: ExpensesListProps) {
   return (
     <section className="card-shell overflow-hidden">
@@ -98,9 +96,8 @@ export default function ExpensesList({
               processingId={processingId}
               onEdit={onEdit}
               onMarkPaid={onMarkPaid}
-              onDownload={onDownload}
+              onDocuments={onDocuments}
               onDelete={onDelete}
-              onDeleteAttachment={onDeleteAttachment}
             />
           </div>
 
@@ -115,9 +112,8 @@ export default function ExpensesList({
                 isLoading={loadingExpenseId === expense.id || processingId === expense.id}
                 onEdit={() => onEdit(expense)}
                 onMarkPaid={() => onMarkPaid(expense)}
-                onDownload={() => onDownload(expense)}
+                onDocuments={() => onDocuments(expense)}
                 onDelete={() => onDelete(expense)}
-                onDeleteAttachment={() => onDeleteAttachment(expense)}
               />
             ))}
           </div>
@@ -144,9 +140,8 @@ function ExpenseTable({
   processingId,
   onEdit,
   onMarkPaid,
-  onDownload,
+  onDocuments,
   onDelete,
-  onDeleteAttachment,
 }: Pick<
   ExpensesListProps,
   | "expenses"
@@ -156,9 +151,8 @@ function ExpenseTable({
   | "processingId"
   | "onEdit"
   | "onMarkPaid"
-  | "onDownload"
+  | "onDocuments"
   | "onDelete"
-  | "onDeleteAttachment"
 >) {
   return (
     <div className="overflow-x-auto">
@@ -171,7 +165,7 @@ function ExpenseTable({
             <th className="px-4 py-3 font-semibold">Daty</th>
             <th className="px-4 py-3 text-right font-semibold">Brutto</th>
             <th className="px-4 py-3 font-semibold">Status</th>
-            <th className="px-4 py-3 font-semibold">Załącznik</th>
+            <th className="px-4 py-3 font-semibold">Dokumenty</th>
             <th className="px-5 py-3 text-right font-semibold">Akcje</th>
           </tr>
         </thead>
@@ -238,14 +232,7 @@ function ExpenseTable({
                   />
                 </td>
                 <td className="px-4 py-4">
-                  {expense.attachmentUrl || expense.attachmentFileName ? (
-                    <div className="flex items-center gap-1">
-                      <ActionButton label="Pobierz załącznik" onClick={() => onDownload(expense)} disabled={busy} icon={<Download size={15} />} />
-                      <ActionButton label="Usuń załącznik" onClick={() => onDeleteAttachment(expense)} disabled={busy} tone="danger" icon={<Trash2 size={14} />} />
-                    </div>
-                  ) : (
-                    <span className="text-xs text-on-surface-muted">Brak</span>
-                  )}
+                  <DocumentCount expense={expense} disabled={busy} onClick={() => onDocuments(expense)} />
                 </td>
                 <td className="px-5 py-4">
                   <div className="flex justify-end gap-1">
@@ -277,9 +264,8 @@ function ExpenseMobileCard({
   isLoading,
   onEdit,
   onMarkPaid,
-  onDownload,
+  onDocuments,
   onDelete,
-  onDeleteAttachment,
 }: {
   expense: CompanyExpense;
   categoryLabel: string;
@@ -287,9 +273,8 @@ function ExpenseMobileCard({
   isLoading: boolean;
   onEdit: () => void;
   onMarkPaid: () => void;
-  onDownload: () => void;
+  onDocuments: () => void;
   onDelete: () => void;
-  onDeleteAttachment: () => void;
 }) {
   const [actionsOpen, setActionsOpen] = useState(false);
 
@@ -336,18 +321,13 @@ function ExpenseMobileCard({
         </div>
       </div>
 
+      <div className="mt-3 flex justify-end"><DocumentCount expense={expense} disabled={isLoading} onClick={onDocuments} /></div>
       {actionsOpen ? (
         <div className="mt-4 grid grid-cols-2 gap-2 border-t border-white/5 pt-3">
           {expense.paymentStatus !== 1 && expense.paymentStatus !== 3 ? (
             <MobileAction label="Opłacone" icon={<Check size={14} />} onClick={onMarkPaid} disabled={isLoading} />
           ) : null}
           <MobileAction label="Edytuj" icon={<Edit3 size={14} />} onClick={onEdit} disabled={isLoading} />
-          {expense.attachmentUrl || expense.attachmentFileName ? (
-            <>
-              <MobileAction label="Pobierz plik" icon={<Download size={14} />} onClick={onDownload} disabled={isLoading} />
-              <MobileAction label="Usuń plik" icon={<Paperclip size={14} />} onClick={onDeleteAttachment} disabled={isLoading} danger />
-            </>
-          ) : null}
           <MobileAction label="Usuń wydatek" icon={<Trash2 size={14} />} onClick={onDelete} disabled={isLoading} danger />
         </div>
       ) : null}
@@ -363,6 +343,16 @@ function ExpenseStatusBadge({ expense, label }: { expense: CompanyExpense; label
       {expense.isOverdue ? "Zaległe" : label}
     </span>
   );
+}
+
+function DocumentCount({ expense, disabled, onClick }: { expense: CompanyExpense; disabled: boolean; onClick: () => void }) {
+  const count = getExpenseDocumentCount(expense);
+  return <button type="button" disabled={disabled} onClick={onClick}
+    aria-label={`${expenseDocumentCountLabel(count)} — otwórz dokumenty wydatku ${expense.vendorName}`}
+    title="Otwórz dokumenty wydatku"
+    className="inline-flex min-h-8 items-center gap-1.5 rounded-full bg-surface-container-high px-3 text-xs font-medium text-on-surface-variant transition hover:bg-primary/15 hover:text-primary-light disabled:opacity-40">
+    <Paperclip size={13} aria-hidden="true" /> {count ? expenseDocumentCountLabel(count) : "Dodaj dokument"}
+  </button>;
 }
 
 const statusToneClasses = {

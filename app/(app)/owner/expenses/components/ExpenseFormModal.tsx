@@ -1,20 +1,15 @@
 "use client";
 
 import {
-  type ChangeEvent,
-  type DragEvent,
   type FormEvent,
-  useEffect,
   useRef,
   useState,
 } from "react";
 import {
   Building2,
-  Paperclip,
   ReceiptText,
   Repeat2,
   Save,
-  UploadCloud,
   WalletCards,
 } from "lucide-react";
 import { Button } from "@/app/components/ui/button";
@@ -32,12 +27,18 @@ import {
 import { formatMoney } from "@/app/lib/formatters/money";
 import type { Location } from "@/app/lib/owner/locations";
 import {
-  createExpense,
-  updateExpense,
-  uploadExpenseAttachment,
+  deleteExpenseAdditionalAttachment,
+  deleteExpenseAttachment,
+  downloadExpenseAdditionalAttachment,
+  downloadExpenseAttachment,
   type CompanyExpense,
   type ExpensePayload,
 } from "@/app/lib/owner/expenses";
+import { createExpenseSaveSession } from "@/app/lib/owner/expense-save";
+import type { ExpenseDocumentDraft } from "@/app/lib/owner/expense-documents";
+import { getExpenseErrorMessage } from "@/app/lib/owner/expense-errors";
+import { downloadFile } from "@/app/lib/download-file";
+import ExpenseDocuments from "./ExpenseDocuments";
 import {
   showOwnerError,
   showOwnerSuccess,
@@ -82,43 +83,37 @@ type ExpenseFormModalProps = {
   legalEntities: LegalEntityOption[];
   locations: Location[];
   defaultRecurring?: boolean;
+  initialSection?: "details" | "documents";
   onClose: () => void;
   onSaved: (expense: CompanyExpense) => void;
 };
 
-const acceptedAttachmentTypes = "application/pdf,image/jpeg,image/png,image/webp";
+export default function ExpenseFormModal(props: ExpenseFormModalProps) {
+  return props.open ? <ExpenseFormContent key={props.expense?.id ?? "new"} {...props} /> : null;
+}
 
-export default function ExpenseFormModal({
-  open,
-  expense,
+function ExpenseFormContent({
+  expense: initialExpense,
   categories,
   paymentStatuses,
   recurrenceEditScopes,
   legalEntities,
   locations,
   defaultRecurring = false,
+  initialSection = "details",
   onClose,
   onSaved,
 }: ExpenseFormModalProps) {
-  const [form, setForm] = useState<ExpenseForm>(() => createEmptyForm());
+  const [form, setForm] = useState<ExpenseForm>(() => initialExpense ? toExpenseForm(initialExpense) : createEmptyForm(legalEntities, defaultRecurring));
+  const [expense, setExpense] = useState(initialExpense);
+  const [session] = useState(() => createExpenseSaveSession(initialExpense, JSON.stringify(form)));
   const [attachmentFile, setAttachmentFile] = useState<File | null>(null);
+  const [documents, setDocuments] = useState<ExpenseDocumentDraft[]>([]);
   const [isSaving, setIsSaving] = useState(false);
-  const fileInputRef = useRef<HTMLInputElement>(null);
-
-  useEffect(() => {
-    if (!open) return;
-
-    void Promise.resolve().then(() => {
-      setForm(
-        expense
-          ? toExpenseForm(expense)
-          : createEmptyForm(legalEntities, defaultRecurring),
-      );
-      setAttachmentFile(null);
-    });
-  }, [defaultRecurring, expense, legalEntities, open]);
-
-  if (!open) return null;
+  const [documentBusy, setDocumentBusy] = useState(false);
+  const [saveError, setSaveError] = useState<string | null>(null);
+  const operationActive = useRef(false);
+  const busy = isSaving || documentBusy;
 
   const amounts = calculateAmounts(form.amount, form.vatRate, form.amountMode);
   const nipError = getNipError(form.vendorNip);
@@ -131,8 +126,9 @@ export default function ExpenseFormModal({
 
   async function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
+    if (busy || operationActive.current) return;
 
-    const payload = toExpensePayload(form, expense);
+    const payload = toExpensePayload(form, session.getExpense());
 
     if (!payload) {
       showOwnerError(
@@ -146,54 +142,72 @@ export default function ExpenseFormModal({
       return;
     }
 
+    operationActive.current = true;
     try {
+      setSaveError(null);
       setIsSaving(true);
-      let saved = expense
-        ? await updateExpense(expense.id, payload)
-        : await createExpense(payload);
-
-      if (attachmentFile) {
-        saved = await uploadExpenseAttachment(saved.id, attachmentFile);
-      }
+      const saved = await session.save(payload, JSON.stringify(form), attachmentFile, documents, {
+        onExpense: setExpense,
+        onMainUploaded: () => setAttachmentFile(null),
+        onAdditionalUploaded: id => setDocuments(current => current.filter(document => document.id !== id)),
+      });
+      if (!saved) return;
 
       onSaved(saved);
       showOwnerSuccess(
-        expense ? "Wydatek został zaktualizowany." : "Wydatek został dodany.",
-        { id: expense ? "expense-update-success" : "expense-create-success" },
+        initialExpense ? "Zmiany zapisane." : "Wydatek dodany.",
+        { id: initialExpense ? "expense-update-success" : "expense-create-success" },
       );
       onClose();
     } catch (error) {
-      showOwnerError(
-        error,
-        expense
-          ? "Nie udało się zaktualizować wydatku."
-          : "Nie udało się dodać wydatku.",
-        { id: expense ? "expense-update-error" : "expense-create-error" },
-      );
+      const message = getExpenseErrorMessage(error, "Nie udało się zapisać wydatku. Spróbuj ponownie.");
+      const saved = session.getExpense();
+      if (saved && session.getStage() === "documents") {
+        setExpense(saved);
+        onSaved(saved);
+        setSaveError(`Wydatek jest zapisany. ${message} Ponów zapis, aby dodać pozostałe pliki.`);
+      } else setSaveError(message);
     } finally {
+      operationActive.current = false;
       setIsSaving(false);
     }
   }
 
-  function handleAttachmentChange(event: ChangeEvent<HTMLInputElement>) {
-    const file = event.target.files?.[0] || null;
-    event.target.value = "";
-    setAttachmentFile(file);
+  async function handleDocumentDownload(attachmentId: number | null) {
+    const current = session.getExpense();
+    if (!current || operationActive.current) return;
+    operationActive.current = true;
+    setDocumentBusy(true);
+    try {
+      const result = attachmentId === null ? await downloadExpenseAttachment(current.id)
+        : await downloadExpenseAdditionalAttachment(current.id, attachmentId);
+      const name = attachmentId === null ? current.attachmentFileName : current.attachments?.find(item => item.id === attachmentId)?.fileName;
+      downloadFile(result.blob, result.fileName || name || "dokument");
+    } finally { operationActive.current = false; setDocumentBusy(false); }
   }
 
-  function handleAttachmentDrop(event: DragEvent<HTMLButtonElement>) {
-    event.preventDefault();
-    const file = event.dataTransfer.files?.[0];
-    if (file) setAttachmentFile(file);
+  async function handleDocumentDelete(attachmentId: number | null) {
+    const current = session.getExpense();
+    if (!current || operationActive.current) return;
+    operationActive.current = true;
+    setDocumentBusy(true);
+    try {
+      const response = attachmentId === null ? await deleteExpenseAttachment(current.id)
+        : await deleteExpenseAdditionalAttachment(current.id, attachmentId);
+      const saved = response || { ...current, attachmentFileName: null, attachmentContentType: null, attachmentUrl: null };
+      session.setExpense(saved);
+      setExpense(saved);
+      onSaved(saved);
+    } finally { operationActive.current = false; setDocumentBusy(false); }
   }
 
   return (
-    <ModalOverlay onClose={isSaving ? undefined : onClose} className="py-6">
+    <ModalOverlay onClose={busy ? undefined : onClose} className="py-6">
       <form
         onSubmit={handleSubmit}
         className="relative z-10 flex max-h-full w-full max-w-[960px] flex-col overflow-hidden rounded-[var(--radius-xl)] border border-white/8 bg-surface-container shadow-ambient"
       >
-        <div className="min-h-0 flex-1 overflow-y-auto p-5 md:p-6">
+        <fieldset disabled={busy} className="min-h-0 min-w-0 flex-1 overflow-y-auto p-5 md:p-6">
           <ModalHeader
             eyebrow={expense ? "Edycja dokumentu" : "Nowy dokument"}
             title={expense ? "Edytuj wydatek" : "Dodaj wydatek"}
@@ -586,60 +600,25 @@ export default function ExpenseFormModal({
                 ) : null}
               </div>
 
-              <div>
-                <p className="text-label text-on-surface-muted">Załącznik</p>
-                <button
-                  type="button"
-                  onClick={() => fileInputRef.current?.click()}
-                  onDragOver={(event) => event.preventDefault()}
-                  onDrop={handleAttachmentDrop}
-                  className="mt-2 flex min-h-44 w-full flex-col items-center justify-center rounded-[var(--radius-xl)] border border-dashed border-white/15 bg-surface-container-lowest p-5 text-center transition hover:border-primary-light/40 hover:bg-surface-container-low"
-                >
-                  <span className="flex h-12 w-12 items-center justify-center rounded-full bg-primary/15 text-primary-light">
-                    <UploadCloud size={21} />
-                  </span>
-                  <span className="mt-3 text-sm font-semibold text-on-surface">
-                    {attachmentFile
-                      ? attachmentFile.name
-                      : expense?.attachmentFileName || "Dodaj fakturę"}
-                  </span>
-                  <span className="mt-1 text-xs leading-5 text-on-surface-muted">
-                    Kliknij albo przeciągnij PDF lub zdjęcie
-                  </span>
-                </button>
-                <input
-                  ref={fileInputRef}
-                  type="file"
-                  accept={acceptedAttachmentTypes}
-                  onChange={handleAttachmentChange}
-                  className="hidden"
-                />
-                {attachmentFile ? (
-                  <button
-                    type="button"
-                    onClick={() => setAttachmentFile(null)}
-                    className="mt-2 inline-flex items-center gap-2 text-xs font-semibold text-on-surface-muted transition hover:text-on-surface"
-                  >
-                    <Paperclip size={13} />
-                    Usuń wybrany plik
-                  </button>
-                ) : null}
-              </div>
+              <ExpenseDocuments expense={expense} mainFile={attachmentFile} documents={documents} busy={busy}
+                focusOnOpen={initialSection === "documents"} onMainChange={setAttachmentFile} onDocumentsChange={setDocuments}
+                onDownload={handleDocumentDownload} onDelete={handleDocumentDelete} />
 
             </aside>
           </div>
-        </div>
+        </fieldset>
 
+        {saveError ? <p role="alert" className="border-t border-error-light/15 bg-error-container/15 px-5 py-3 text-xs leading-5 text-error-light">{saveError}</p> : null}
         <ModalFooter>
           <Button
             type="button"
             variant="secondary"
             onClick={onClose}
-            disabled={isSaving}
+            disabled={busy}
           >
             Anuluj
           </Button>
-          <Button type="submit" disabled={isSaving} icon={<Save size={16} />}>
+          <Button type="submit" disabled={busy} icon={<Save size={16} />}>
             {isSaving
               ? "Zapisywanie..."
               : expense

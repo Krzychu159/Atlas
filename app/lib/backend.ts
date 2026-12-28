@@ -18,6 +18,7 @@ type ApiErrorOptions = {
 export type BackendDownload = {
   blob: Blob;
   fileName: string | null;
+  headers: Headers;
 };
 
 let authRedirectStarted = false;
@@ -187,11 +188,13 @@ export function backendDelete<T>(path: string, query?: ApiQuery) {
 export async function backendDownload(
   path: string,
   query?: ApiQuery,
+  signal?: AbortSignal,
 ): Promise<BackendDownload> {
   const revision = sessionRevision;
   const response = await fetch(buildBackendUrl(path, query), {
     method: "GET",
     cache: "no-store",
+    signal,
     headers: {
       Accept:
         "application/pdf, image/*, application/vnd.openxmlformats-officedocument.wordprocessingml.document, application/msword, application/octet-stream",
@@ -223,6 +226,7 @@ export async function backendDownload(
   return {
     blob,
     fileName: getDownloadFileName(response.headers.get("content-disposition")),
+    headers: response.headers,
   };
 }
 

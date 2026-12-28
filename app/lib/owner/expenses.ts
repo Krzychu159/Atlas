@@ -6,6 +6,18 @@ import {
   backendPost,
   backendPut,
 } from "@/app/lib/backend";
+import { withExpenseErrors } from "./expense-errors";
+
+export type ExpenseAttachmentKind = 0 | 1 | 2;
+
+export type ExpenseAttachment = {
+  id: number;
+  kind: ExpenseAttachmentKind;
+  fileName: string | null;
+  contentType: string | null;
+  sizeBytes: number;
+  createdAt: string;
+};
 
 export type CompanyExpense = {
   id: number;
@@ -31,6 +43,7 @@ export type CompanyExpense = {
   attachmentUrl: string | null;
   attachmentFileName: string | null;
   attachmentContentType: string | null;
+  attachments: ExpenseAttachment[] | null;
   isRecurring: boolean;
   recurringGroupId: string | null;
   recurrenceIntervalMonths: number | null;
@@ -203,10 +216,10 @@ export async function uploadExpenseAttachment(id: number, file: File) {
   const formData = new FormData();
   formData.append("file", file);
 
-  return backendFetch<CompanyExpense>(`expenses/${id}/attachment`, {
+  return withExpenseErrors(backendFetch<CompanyExpense>(`expenses/${id}/attachment`, {
     method: "POST",
     body: formData,
-  });
+  }), "Nie udało się dodać faktury.");
 }
 
 export function downloadExpenseAttachment(id: number) {
@@ -215,4 +228,23 @@ export function downloadExpenseAttachment(id: number) {
 
 export function deleteExpenseAttachment(id: number) {
   return backendDelete<CompanyExpense | void>(`expenses/${id}/attachment`);
+}
+
+export function uploadExpenseAdditionalAttachment(id: number, file: File, kind: ExpenseAttachmentKind) {
+  const body = new FormData();
+  body.append("file", file);
+  body.append("kind", String(kind));
+  return withExpenseErrors(backendFetch<CompanyExpense>(`expenses/${id}/attachments`, {
+    method: "POST", body,
+  }), "Nie udało się dodać dokumentu.");
+}
+
+export function downloadExpenseAdditionalAttachment(id: number, attachmentId: number) {
+  return withExpenseErrors(backendDownload(`expenses/${id}/attachments/${attachmentId}`),
+    "Nie udało się pobrać dokumentu.");
+}
+
+export function deleteExpenseAdditionalAttachment(id: number, attachmentId: number) {
+  return withExpenseErrors(backendDelete<CompanyExpense>(`expenses/${id}/attachments/${attachmentId}`),
+    "Nie udało się usunąć dokumentu.");
 }

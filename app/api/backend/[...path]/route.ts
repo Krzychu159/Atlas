@@ -133,6 +133,13 @@ async function handler(req: NextRequest, context: RouteContext) {
     nextResponse.headers.set("Content-Disposition", contentDisposition);
   }
 
+  if (req.method === "GET" && backendPath.toLowerCase() === "expenses/monthly-report/pdf") {
+    for (const header of ["X-Expense-Packet-Documents", "X-Expense-Packet-Skipped"]) {
+      const value = response.headers.get(header);
+      if (value !== null) nextResponse.headers.set(header, value);
+    }
+  }
+
   if (response.status === 401 || expiredPublicSession) {
     expireAuthCookies(nextResponse);
   }
