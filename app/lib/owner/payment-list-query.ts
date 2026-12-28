@@ -32,5 +32,6 @@ export function paymentListQuery(filters: PaymentFiltersValue, page: number, pag
     status: filters.status === "all" ? undefined : Number(filters.status) as PaymentsQuery["status"],
     source: filters.source === "all" ? undefined : Number(filters.source) as PaymentsQuery["source"],
     hasOverpayment: filters.overpayment === "all" ? undefined : filters.overpayment === "yes",
+    hasReceipt: filters.hasReceipt === "true" ? true : filters.hasReceipt === "false" ? false : undefined,
     amountMin, amountMax };
 }

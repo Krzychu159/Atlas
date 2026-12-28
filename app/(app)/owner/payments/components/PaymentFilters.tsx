@@ -15,6 +15,7 @@ export type PaymentFiltersValue = {
   status: string;
   source: string;
   overpayment: string;
+  hasReceipt: string;
   dateFrom: string;
   dateTo: string;
   amountMin: string;
@@ -31,6 +32,7 @@ export function getDefaultPaymentFilters(): PaymentFiltersValue {
     status: "all",
     source: "all",
     overpayment: "all",
+    hasReceipt: "all",
     dateFrom: "",
     dateTo: "",
     amountMin: "",
@@ -39,7 +41,7 @@ export function getDefaultPaymentFilters(): PaymentFiltersValue {
   };
 }
 
-const advancedKeys: (keyof PaymentFiltersValue)[] = ["status", "source", "overpayment", "amountMin", "amountMax"];
+const advancedKeys: (keyof PaymentFiltersValue)[] = ["status", "source", "overpayment", "hasReceipt", "amountMin", "amountMax"];
 
 export type TrainerFilterOption = { value: string; label: string };
 
@@ -91,7 +93,9 @@ export function PaymentFilters({
         ? "md:grid-cols-2 xl:grid-cols-[minmax(200px,1fr)_minmax(220px,250px)_minmax(170px,220px)_minmax(160px,210px)_minmax(150px,180px)_auto_auto]"
         : "md:grid-cols-2 xl:grid-cols-[minmax(220px,1fr)_minmax(220px,250px)_220px_200px_auto_auto]"}
       advancedId="payment-advanced-filters"
-      advancedGridClassName="grid gap-3 md:grid-cols-2 xl:grid-cols-[minmax(180px,1fr)_minmax(180px,1fr)_minmax(180px,1fr)_minmax(150px,0.75fr)_minmax(150px,0.75fr)]"
+      advancedGridClassName={serverPagination
+        ? "grid gap-3 md:grid-cols-2 xl:grid-cols-3 2xl:grid-cols-[repeat(4,minmax(150px,1fr))_repeat(2,minmax(120px,0.8fr))]"
+        : "grid gap-3 md:grid-cols-2 xl:grid-cols-[minmax(180px,1fr)_minmax(180px,1fr)_minmax(180px,1fr)_minmax(150px,0.75fr)_minmax(150px,0.75fr)]"}
       advancedOpen={advancedOpen}
       onAdvancedOpenChange={onAdvancedOpenChange}
       advancedActiveCount={advancedKeys.filter((key) => value[key] !== defaults[key]).length}
@@ -105,6 +109,14 @@ export function PaymentFilters({
             onChange={(nextValue) => update("status", nextValue)}
             options={paymentStatusOptions}
           />
+          {serverPagination ? (
+            <CustomSelect
+              label="Paragon"
+              value={value.hasReceipt}
+              onChange={(nextValue) => update("hasReceipt", nextValue)}
+              options={receiptOptions}
+            />
+          ) : null}
           <CustomSelect
             label="Źródło"
             value={value.source}
@@ -231,6 +243,12 @@ const overpaymentOptions = [
   { value: "all", label: "Wszystkie" },
   { value: "yes", label: "Z nadpłatą" },
   { value: "no", label: "Bez nadpłaty" },
+];
+
+const receiptOptions = [
+  { value: "all", label: "Wszystkie" },
+  { value: "true", label: "Z paragonem" },
+  { value: "false", label: "Bez paragonu" },
 ];
 
 const paymentSortOptions = [

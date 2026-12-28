@@ -163,6 +163,20 @@ export type PagedResult<T> = {
   items: T[] | null;
 };
 
+export type PaymentCurrencyTotal = {
+  currency: string;
+  confirmedCount: number;
+  confirmedAmount: number;
+  pendingCount: number;
+  pendingAmount: number;
+  excludedCount: number;
+  excludedAmount: number;
+};
+
+export type OwnerPaymentsResult = PagedResult<ClientPayment> & {
+  totals: PaymentCurrencyTotal[];
+};
+
 export type PaymentsQuery = {
   search?: string;
   locationId?: number | null;
@@ -181,6 +195,7 @@ export type PaymentsQuery = {
   amountMin?: number | null;
   amountMax?: number | null;
   hasOverpayment?: boolean | null;
+  hasReceipt?: boolean | null;
   page?: number | null;
   pageSize?: number | null;
 };
@@ -201,7 +216,7 @@ export function getPendingPayments() {
 }
 
 export function getOwnerPayments(query?: PaymentsQuery, signal?: AbortSignal) {
-  return backendGet<PagedResult<ClientPayment>>(
+  return backendGet<OwnerPaymentsResult>(
     "billing/payments",
     toPaymentsQuery(query),
     signal,
@@ -542,6 +557,7 @@ function toPaymentsQuery(query?: PaymentsQuery) {
     AmountMin: query?.amountMin,
     AmountMax: query?.amountMax,
     HasOverpayment: query?.hasOverpayment,
+    HasReceipt: query?.hasReceipt,
     Page: query?.page,
     PageSize: query?.pageSize,
   };

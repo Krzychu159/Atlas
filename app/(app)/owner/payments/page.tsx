@@ -46,6 +46,7 @@ import {
 import { listUrlKey, readOption, readPositiveInt, useListScrollRestoration, useListUrlSync } from "../components/list-url-state";
 import { parseMonthValue } from "@/app/lib/formatters/month";
 import { getTrainers } from "@/app/lib/owner/trainers";
+import { PaymentTotalsFooter } from "./components/PaymentTotalsFooter";
 
 type PaymentAction = "confirm" | "issueReceipt" | "cancelReceipt";
 
@@ -67,7 +68,7 @@ export default function OwnerPaymentsPage() {
   );
 }
 
-const PAYMENT_URL_KEYS = ["q", "clientId", "month", "trainer", "status", "source", "overpayment", "from", "to", "min", "max", "sort", "page"] as const;
+const PAYMENT_URL_KEYS = ["q", "clientId", "month", "trainer", "status", "source", "overpayment", "hasReceipt", "from", "to", "min", "max", "sort", "page"] as const;
 // "month=all" keeps the list without any date limit; no month parameter means the current month.
 const ALL_MONTHS = "all";
 const SERVER_PAYMENT_SORTS = ["newest", "oldest", "amountDesc", "amountAsc", "clientAsc", "overpaymentDesc"] as const;
@@ -95,6 +96,7 @@ function paymentFiltersFromUrl(params: URLSearchParams): PaymentFiltersValue {
     status: readOption(params.get("status"), ["all", "1", "2", "3", "4", "5"], defaults.status),
     source: readOption(params.get("source"), ["all", "1", "2", "3"], defaults.source),
     overpayment: readOption(params.get("overpayment"), ["all", "yes", "no"], defaults.overpayment),
+    hasReceipt: readOption(params.get("hasReceipt"), ["all", "true", "false"], defaults.hasReceipt),
     dateFrom: month ? "" : dateFrom,
     dateTo: month ? "" : dateTo,
     amountMin: text("min", AMOUNT_PARAM),
@@ -117,6 +119,7 @@ function paymentFiltersToUrl(filters: PaymentFiltersValue, page: number) {
     status: changed("status"),
     source: changed("source"),
     overpayment: changed("overpayment"),
+    hasReceipt: changed("hasReceipt"),
     from: changed("dateFrom"),
     to: changed("dateTo"),
     min: changed("amountMin"),
@@ -155,7 +158,7 @@ function OwnerPaymentsPageContent({
     () => paymentFiltersFromUrl(searchParams),
   );
   const [advancedFiltersOpen, setAdvancedFiltersOpen] = useState(
-    () => ["status", "source", "overpayment", "min", "max"].some((key) => searchParams.has(key)),
+    () => ["status", "source", "overpayment", "hasReceipt", "min", "max"].some((key) => searchParams.has(key)),
   );
   const [pagination, setPagination] = useState(() => ({ page: readPositiveInt(searchParams.get("page")) ?? 1, locationId }));
   const page = pagination.locationId === locationId ? pagination.page : 1;
@@ -427,6 +430,7 @@ function OwnerPaymentsPageContent({
       <ListSection
         title="Operacje płatnicze"
         description="Kwota, sposób rozliczenia i najważniejsze akcje w jednym wierszu."
+        busy={loading}
         meta={
           !loading && !readError && totalItems !== undefined
             ? `${totalItems} ${pluralizePayments(totalItems)}`
@@ -461,6 +465,10 @@ function OwnerPaymentsPageContent({
             setReversalReason("");
           }}
         /> : null}
+
+        {owner && !loading && !readError && list.data ? (
+          <PaymentTotalsFooter totals={list.data.totals} />
+        ) : null}
 
         {!loading && !readError && (totalItems ?? 0) > 0 ? (
           <PaymentPagination
