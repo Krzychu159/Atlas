@@ -113,18 +113,24 @@ export type ProfileTab = {
   label: string;
   icon: ReactNode;
   active: boolean;
+  onSelect?: () => void;
 };
 
 export function ProfileTabs({ label, tabs }: { label: string; tabs: ProfileTab[] }) {
   return (
-    <nav aria-label={label} className="mt-4 flex gap-1 border-t border-white/5 pt-3">
+    <nav aria-label={label} className="mt-4 flex gap-1 overflow-x-auto border-t border-white/5 pt-3 [scrollbar-width:thin]" style={{ colorScheme: "dark" }}>
       {tabs.map((tab) => (
         <Link
           key={tab.href}
           href={tab.href}
+          onClick={tab.onSelect ? (event) => {
+            if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+            event.preventDefault();
+            tab.onSelect?.();
+          } : undefined}
           aria-current={tab.active ? "page" : undefined}
           className={[
-            `inline-flex h-9 items-center gap-2 rounded-[var(--radius-md)] px-3 text-sm font-semibold transition ${focusRing}`,
+            `inline-flex h-9 shrink-0 items-center gap-2 rounded-[var(--radius-md)] px-3 text-sm font-semibold transition ${focusRing}`,
             tab.active
               ? "bg-primary/15 text-primary-light"
               : "text-on-surface-muted hover:bg-surface-container-low hover:text-on-surface",

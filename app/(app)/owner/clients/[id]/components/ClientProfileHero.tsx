@@ -1,9 +1,12 @@
 import Link from "next/link";
+import type { ReactNode } from "react";
 import { useListReturnHref } from "@/app/(app)/owner/components/list-url-state";
 import {
   ArrowLeft,
   Archive,
   CalendarDays,
+  ClipboardList,
+  Dumbbell,
   Files,
   Lock,
   Mail,
@@ -11,6 +14,7 @@ import {
   Pencil,
   Phone,
   ReceiptText,
+  Ruler,
   RefreshCw,
   RotateCcw,
   Unlock,
@@ -88,6 +92,7 @@ export default function ClientProfileHero({
   isPortalActionPending = false,
   isRestorePending = false,
   groupLocationNames,
+  profileNavigation,
 }: {
   client: Client;
   activeTab?: ClientProfileTab;
@@ -109,6 +114,7 @@ export default function ClientProfileHero({
   isPortalActionPending?: boolean;
   isRestorePending?: boolean;
   groupLocationNames?: string[];
+  profileNavigation?: ReactNode;
 }) {
   const fullName = getClientName(client);
   const portalBase = milestoneAccess === "trainer" ? "/trainer" : "/owner";
@@ -230,7 +236,7 @@ export default function ClientProfileHero({
                 </IconAction>
               ) : null}
               {onFiles ? (
-                <IconAction label="Plan treningowy" onClick={onFiles}>
+                <IconAction label="Dotychczasowy plan w pliku" onClick={onFiles}>
                   <Files size={15} />
                 </IconAction>
               ) : null}
@@ -291,11 +297,14 @@ export default function ClientProfileHero({
         ) : null}
       </div>
 
-      {showTabs ? (
+      {showTabs ? profileNavigation || (
         <ProfileTabs
           label="Sekcje klienta"
           tabs={[
-            { href: profileHref, label: "Profil", icon: <UserRound size={14} />, active: activeTab === "profile" },
+            { href: `${profileHref}?section=profile`, label: "Profil", icon: <UserRound size={14} />, active: activeTab === "profile" },
+            { href: `${profileHref}?section=training`, label: "Treningi", icon: <Dumbbell size={14} />, active: false },
+            { href: `${profileHref}?section=info`, label: "Informacje", icon: <ClipboardList size={14} />, active: false },
+            { href: `${profileHref}?section=measurements`, label: "Pomiary", icon: <Ruler size={14} />, active: false },
             { href: resolvedPaymentsHref, label: "Płatności", icon: <ReceiptText size={14} />, active: activeTab === "payments" },
           ]}
         />

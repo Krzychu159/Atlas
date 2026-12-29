@@ -34,6 +34,7 @@ import {
 // import ClientMetricCards from "./components/ClientMetricCards";
 import { Banknote, CalendarRange, Dumbbell, FileCheck2, History, NotebookPen, Package } from "lucide-react";
 import CollapsibleSection from "@/app/components/ui/collapsible-section";
+import ClientProfileCoachingDemo from "@/app/components/clients/coaching/ClientProfileCoachingDemo";
 import ClientNotesPanel from "./components/ClientNotesPanel";
 import ClientProfileHero from "./components/ClientProfileHero";
 import ClientSessionHistory, { nearestUpcomingSession } from "./components/ClientSessionHistory";
@@ -381,7 +382,7 @@ function ClientDetails({ clientId }: { clientId: number }) {
 
       {client ? (
         <>
-          <ClientProfileHero
+          <ClientProfileCoachingDemo clientId={client.id} clientName={client.fullName} role="owner" readOnly={client.isArchived} hero={<ClientProfileHero
             client={client}
             groupLocationNames={groupLocationNames}
             billingSummary={billing ? {
@@ -402,7 +403,7 @@ function ClientDetails({ clientId }: { clientId: number }) {
             onRestore={client.isArchived ? handleRestore : undefined}
             isPortalActionPending={isPortalActionPending}
             isRestorePending={isRestoring}
-          />
+          />}>
           <OwnerReadState loading={account.loading && account.data === undefined} error={account.error} retry={account.retry} label="Ładowanie rozliczeń i pakietów..." />
           <OwnerReadState loading={renewal.loading && renewal.data === undefined} error={renewal.error} retry={renewal.retry} label="Ładowanie danych o przedłużaniu pakietu..." />
           <OwnerReadState loading={plan.loading && plan.data === undefined} error={plan.error} retry={plan.retry} label="Ładowanie planu treningowego..." />
@@ -425,7 +426,7 @@ function ClientDetails({ clientId }: { clientId: number }) {
 
             <OwnerReadState loading={history.loading} error={history.error} retry={history.retry} label="Ładowanie historii treningów...">
               {history.data !== undefined ? (
-                <CollapsibleSection title="Treningi" icon={<Dumbbell size={15} />} meta={sessionsMeta(history.data)}>
+                <CollapsibleSection title="Wizyty w kalendarzu" icon={<Dumbbell size={15} />} meta={sessionsMeta(history.data)}>
                   <ClientSessionHistory embedded clientId={client.id} sessions={sessions} pagination={{ ...history.data, onPageChange: setSessionPage }} />
                 </CollapsibleSection>
               ) : null}
@@ -465,6 +466,8 @@ function ClientDetails({ clientId }: { clientId: number }) {
               <ClientAuditSection key={client.id} embedded clientId={client.id} revision={auditRevision} />
             </CollapsibleSection>
           </div>
+
+          </ClientProfileCoachingDemo>
 
           {!client.isArchived ? (
             <>

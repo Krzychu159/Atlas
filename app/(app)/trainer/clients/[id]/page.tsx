@@ -17,6 +17,7 @@ import ClientSessionsPanel from "@/app/(app)/owner/clients/[id]/components/Clien
 import EditClientModal from "@/app/(app)/owner/clients/[id]/components/EditClientModal";
 import { showOwnerError } from "@/app/(app)/owner/components/owner-toast";
 import CollapsibleSection from "@/app/components/ui/collapsible-section";
+import ClientProfileCoachingDemo from "@/app/components/clients/coaching/ClientProfileCoachingDemo";
 import { Button } from "@/app/components/ui/button";
 import { profilePrimaryActionClassName } from "@/app/components/ui/profile-hero";
 import {
@@ -195,7 +196,7 @@ export default function TrainerClientDetailsPage() {
 
       {client && client.id === Number(params.id) ? (
         <>
-          <ClientProfileHero
+          <ClientProfileCoachingDemo clientId={client.id} clientName={client.fullName} role="trainer" hero={<ClientProfileHero
             client={client}
             milestoneAccess="trainer"
             groupLocationNames={groupLocationNames}
@@ -209,8 +210,7 @@ export default function TrainerClientDetailsPage() {
             onEdit={() => void handleOpenEdit()}
             onFiles={handleOpenTrainingPlan}
             onPortalAction={canInviteClient(client.portalAccessStatus) ? () => setIsInviteOpen(true) : undefined}
-          />
-
+          />}>
           {sectionLoading.billing ? <p role="status" className="card-shell p-4 text-sm text-on-surface-variant">Ładowanie pakietów i rozliczeń...</p> : null}
           {billingError ? (
             <div role="alert" className="card-shell flex flex-col gap-3 p-4 sm:flex-row sm:items-center sm:justify-between">
@@ -249,7 +249,7 @@ export default function TrainerClientDetailsPage() {
             ) : sessionsError ? (
               <div role="alert" className="card-shell p-4 text-sm text-on-surface-variant">{sessionsError}</div>
             ) : (
-              <CollapsibleSection title="Ostatnie treningi" icon={<Dumbbell size={15} />} meta={sessionsTotal}>
+              <CollapsibleSection title="Wizyty w kalendarzu" icon={<Dumbbell size={15} />} meta={sessionsTotal}>
                 <ClientSessionsPanel embedded totalCount={sessionsTotal} sessions={sessions.map(session => ({ id: session.sessionId, title: session.title, startAt: session.startAt, status: session.status, trainerFullName: session.trainerName }))} />
               </CollapsibleSection>
             )}
@@ -267,6 +267,8 @@ export default function TrainerClientDetailsPage() {
               />
             </CollapsibleSection>
           </div>
+
+          </ClientProfileCoachingDemo>
 
           <EditClientModal
             key={client.id}
