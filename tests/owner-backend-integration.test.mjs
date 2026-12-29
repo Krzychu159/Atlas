@@ -1,6 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { load, deferred, hooks, find, settle } from "./owner-read-harness.mjs";
+import { receiptReminderHooks } from "./payment-receipt-harness.mjs";
 
 class ApiError extends Error {
   constructor(status, payload) { super("failure"); this.status = status; this.payload = payload; }
@@ -141,6 +142,7 @@ test("group list has no per-person reads; payment details load only after explic
   const rows = Array.from({ length: 25 }, (_, index) => ({ id: index + 1, clientId: index + 1, clientPackageId: index + 50, status: "AwaitingPayment", amountDue: 120, allowedActions: index === 0 ? ["RecordPayment"] : [], clientName: `Klient ${index}` }));
   const Component = load("app/(app)/owner/schedule/components/GroupEnrollmentsSection.tsx", {
     react: h.react,
+    "@/app/components/payments/use-payment-receipt-reminder": receiptReminderHooks(h),
     "@/app/lib/session-corrections": { useClientPaymentRevision: () => 0 },
     "@/app/lib/group-sessions": { groupSeatsLabel: () => "25 miejsc", isCancelledParticipant: () => false },
     "@/app/lib/owner/group-enrollments": { getGroupEnrollments: async (...args) => { calls.push(["list", ...args]); return { items: rows, page: 1, pageSize: 25, totalCount: 1000, totalPages: 40 }; }, groupEnrollmentStatus: () => "Oczekuje na płatność" },

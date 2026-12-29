@@ -30,7 +30,7 @@ export const trainerIssueReceiptCopy = {
   icon: "receipt" as const,
 };
 
-export const trainerReceiptReminderCopy = {
+export const paymentReceiptReminderCopy = {
   title: "Czy paragon został wystawiony?",
   description:
     "Wpłata jest zapisana. Wystaw paragon na kasie i oznacz go tutaj. Możesz też wrócić do tego później w historii wpłat.",
@@ -38,6 +38,8 @@ export const trainerReceiptReminderCopy = {
   cancelLabel: "Zrobię to później",
   icon: "receipt" as const,
 };
+
+export const trainerReceiptReminderCopy = paymentReceiptReminderCopy;
 
 export function PaymentActionConfirmModal({
   payment,

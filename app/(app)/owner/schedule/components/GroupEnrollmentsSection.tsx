@@ -11,8 +11,9 @@ import SessionAccordion from "@/app/components/schedule/SessionAccordion";
 import { PaymentEntryModal } from "@/app/components/payments/PaymentEntryModal";
 import type { PaymentDisplaySource } from "@/app/components/payments/PaymentDisplay";
 import { formatPeriodAmount } from "@/app/lib/period-packages";
-import { PaymentActionConfirmModal } from "@/app/components/payments/PaymentActionConfirmModal";
-import { getClientBilling, getPackagePaymentStatusLabel, confirmClientPayment, paymentMethodOptions, type PaymentMethod, type ClientBillingSummary, type PagedResult } from "@/app/lib/owner/billing";
+import { PaymentActionConfirmModal, paymentReceiptReminderCopy } from "@/app/components/payments/PaymentActionConfirmModal";
+import { usePaymentReceiptReminder } from "@/app/components/payments/use-payment-receipt-reminder";
+import { getClientBilling, getPackagePaymentStatusLabel, confirmClientPayment, issuePaymentReceipt, paymentMethodOptions, type PaymentMethod, type ClientBillingSummary, type PagedResult } from "@/app/lib/owner/billing";
 import { prepareGroupEnrollment, type PrepareGroupEnrollmentPayload, confirmGroupEnrollment, getGroupEnrollment, getGroupEnrollments, groupPackageValidityLabel, groupEnrollmentError, groupEnrollmentStatus, type GroupEnrollment } from "@/app/lib/owner/group-enrollments";
 import { attendanceLabel, groupSeatsLabel, isCancelledParticipant, type GroupSessionFields } from "@/app/lib/group-sessions";
 
@@ -36,6 +37,13 @@ export default function GroupEnrollmentsSection({ session, canConfirm, onChanged
   const [recent, setRecent] = useState<GroupEnrollment | null>(null);
   const [billingError, setBillingError] = useState("");
   const [billing, setBilling] = useState<Record<number, ClientBillingSummary>>({});
+  const receiptReminder = usePaymentReceiptReminder({
+    issueReceipt: issuePaymentReceipt,
+    onIssued: (updated) => setBilling((current) => {
+      const snapshot = current[updated.clientId];
+      return snapshot ? { ...current, [updated.clientId]: { ...snapshot, payments: snapshot.payments?.map((payment) => payment.id === updated.id ? { ...payment, ...updated } : payment) || [] } } : current;
+    }),
+  });
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
   const [actionError, setActionError] = useState("");
@@ -70,7 +78,7 @@ export default function GroupEnrollmentsSection({ session, canConfirm, onChanged
   }
 
   useEffect(() => { alive.current = true; return () => { alive.current = false; }; }, []);
-  useEffect(() => { onBusyChange(busy || paymentItem !== null || paymentToConfirm !== null); }, [busy, paymentItem, paymentToConfirm, onBusyChange]);
+  useEffect(() => { onBusyChange(busy || paymentItem !== null || paymentToConfirm !== null || receiptReminder.payment !== null); }, [busy, paymentItem, paymentToConfirm, receiptReminder.payment, onBusyChange]);
   useEffect(() => () => onBusyChange(false), [onBusyChange]);
 
   const load = useCallback(async (signal: AbortSignal) => {
@@ -164,9 +172,10 @@ export default function GroupEnrollmentsSection({ session, canConfirm, onChanged
     const item = paymentItem;
     try {
       if (!paymentIntent.current) paymentIntent.current = createStaffPaymentIntent();
-      await paymentIntent.current.execute({ clientId: item.clientId, clientPackageId: item.clientPackageId, amount: value, method: Number(method) as PaymentMethod, note: note.trim() || null });
+      const outcome = await paymentIntent.current.execute({ clientId: item.clientId, clientPackageId: item.clientPackageId, amount: value, method: Number(method) as PaymentMethod, note: note.trim() || null });
       paymentIntent.current = null;
       if (alive.current) { setPaymentItem(null); setNotice("Wpłata została dodana. Sprawdź status zgłoszenia."); }
+      if (!outcome.recovered) receiptReminder.open(outcome.payment);
       notifyClientPaymentChanged(item.clientId);
       try { prepared.current = await getGroupEnrollment(item.id); if (alive.current) setRecent(prepared.current); }
       catch { if (alive.current) setActionError("Wpłata jest zapisana. Nie udało się odświeżyć zgłoszenia."); }
@@ -177,7 +186,7 @@ export default function GroupEnrollmentsSection({ session, canConfirm, onChanged
     if (lock.current || !paymentToConfirm || !editable) return;
     lock.current = true; setBusy(true); setActionError("");
     try {
-      await confirmClientPayment(paymentToConfirm.id);
+      const confirmedPayment = await confirmClientPayment(paymentToConfirm.id);
       notifyClientPaymentChanged(paymentToConfirm.clientId);
       if (prepared.current?.clientId === paymentToConfirm.clientId) {
         try {
@@ -189,6 +198,7 @@ export default function GroupEnrollmentsSection({ session, canConfirm, onChanged
         }
       }
       if (alive.current) { setPaymentToConfirm(null); setNotice("Płatność została potwierdzona. Możesz sprawdzić udział."); }
+      receiptReminder.open(confirmedPayment);
     } catch (err) { if (alive.current) setActionError(groupEnrollmentError(err)); }
     finally { await refreshSession(); lock.current = false; if (alive.current) { setBusy(false); setRevision(value => value + 1); } }
   }
@@ -208,7 +218,7 @@ export default function GroupEnrollmentsSection({ session, canConfirm, onChanged
 
   return <section aria-label="Uczestnicy" className="space-y-4 rounded-[var(--radius-lg)] bg-surface-container-lowest p-4">
     <div className="flex flex-wrap items-center justify-between gap-3"><div><h3 className="font-semibold">Uczestnicy</h3><p className="mt-1 text-sm text-on-surface-variant">{groupSeatsLabel(session)}{session.availableSeats != null ? ` · Wolne miejsca: ${session.availableSeats}` : ""}</p></div>
-      {editable ? <Button type="button" size="sm" icon={<Plus size={16} />} disabled={busy || paymentItem !== null || paymentToConfirm !== null || !canAdd} onClick={() => { setActionError(""); setDraftOpen(true); }}>Dodaj uczestnika</Button> : null}
+      {editable ? <Button type="button" size="sm" icon={<Plus size={16} />} disabled={busy || paymentItem !== null || paymentToConfirm !== null || receiptReminder.payment !== null || !canAdd} onClick={() => { setActionError(""); setDraftOpen(true); }}>Dodaj uczestnika</Button> : null}
     </div>
     {!hasSession ? <p role="alert" className="text-sm text-error-light">Otwórz zajęcia ponownie, aby dodać uczestnika.</p> : null}
     {closed ? <p className="text-sm text-on-surface-muted">{session.status?.toLowerCase() === "cancelled" ? "Zajęcia są anulowane." : "Zajęcia są zakończone."}</p> : full ? <p className="text-sm text-on-surface-muted">Brak wolnych miejsc.</p> : !hasLocation ? <p role="alert" className="text-sm text-error-light">Uzupełnij lokalizację zajęć, aby dodać uczestnika.</p> : null}
@@ -250,5 +260,6 @@ export default function GroupEnrollmentsSection({ session, canConfirm, onChanged
       {actionError ? <p role="alert" className="fixed bottom-4 left-4 right-4 z-[60] rounded-lg bg-error-container p-3 text-sm text-error-light">{actionError}</p> : null}
     </OrganizationPortalScope>, document.body) : null}
     {paymentToConfirm && typeof document !== "undefined" ? createPortal(<OrganizationPortalScope><PaymentActionConfirmModal payment={paymentToConfirm} title="Potwierdź otrzymaną wpłatę" description="Potwierdź tylko pieniądze, które studio już otrzymało." confirmLabel="Potwierdź wpłatę" processing={busy} onClose={() => { if (!lock.current) setPaymentToConfirm(null); }} onConfirm={() => void confirmPayment()} />{actionError ? <p role="alert" className="fixed bottom-4 left-4 right-4 z-[60] rounded-lg bg-error-container p-3 text-sm text-error-light">{actionError}</p> : null}</OrganizationPortalScope>, document.body) : null}
+    {receiptReminder.payment && typeof document !== "undefined" ? createPortal(<OrganizationPortalScope><PaymentActionConfirmModal payment={receiptReminder.payment} {...paymentReceiptReminderCopy} error={receiptReminder.error} processing={busy || receiptReminder.processing} onClose={() => { if (!lock.current) receiptReminder.close(); }} onConfirm={() => { if (!lock.current) void receiptReminder.confirm(); }} /></OrganizationPortalScope>, document.body) : null}
   </section>;
 }

@@ -6,9 +6,10 @@ import { useOwnerLocationFilter } from "@/app/lib/owner/location-filter";
 import { usePaymentDateCorrectionRevision } from "@/app/lib/session-corrections";
 
 import { usePathname, useSearchParams } from "next/navigation";
-import { Suspense, useCallback, useEffect, useMemo, useState } from "react";
+import { Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { RefreshCw } from "lucide-react";
-import { PaymentActionConfirmModal } from "@/app/components/payments/PaymentActionConfirmModal";
+import { PaymentActionConfirmModal, paymentReceiptReminderCopy } from "@/app/components/payments/PaymentActionConfirmModal";
+import { usePaymentReceiptReminder } from "@/app/components/payments/use-payment-receipt-reminder";
 import { PaymentReasonModal } from "@/app/components/payments/PaymentReasonModal";
 import { PaymentPagination } from "@/app/components/payments/PaymentPagination";
 import { PaymentsList } from "@/app/components/payments/PaymentsList";
@@ -142,6 +143,11 @@ function OwnerPaymentsPageContent({
   const [payments, setPayments] = useState<ClientPayment[]>([]);
   const [isLoading, setIsLoading] = useState(true);
   const [processingId, setProcessingId] = useState<number | null>(null);
+  const mutationLock = useRef(false);
+  const receiptReminder = usePaymentReceiptReminder({
+    issueReceipt: issuePaymentReceipt,
+    onIssued: () => { void loadPayments(); },
+  });
   const [paymentToReject, setPaymentToReject] = useState<ClientPayment | null>(
     null,
   );
@@ -234,6 +240,7 @@ function OwnerPaymentsPageContent({
   }, [owner, paymentDateRevision, filters.amountMax, filters.amountMin, filters.client, filters.month, filters.dateFrom, filters.dateTo, filters.overpayment, filters.source, filters.status]);
 
   async function handleConfirm(payment: ClientPayment) {
+    if (mutationLock.current) return;
     if (!isPendingPayment(payment)) {
       showOwnerSuccess("Ta wpłata jest już rozliczona.", {
         id: `owner-payment-not-pending-${payment.id}`,
@@ -241,24 +248,28 @@ function OwnerPaymentsPageContent({
       return;
     }
 
+    mutationLock.current = true;
     try {
       setProcessingId(payment.id);
+      let confirmedPayment: ClientPayment;
       try {
-        await confirmClientPayment(payment.id);
+        confirmedPayment = await confirmClientPayment(payment.id);
       } catch (err) {
         if (basePath !== "/trainer" || !isForbiddenError(err)) throw err;
-        await confirmTrainerPortalPayment(payment.id);
+        confirmedPayment = await confirmTrainerPortalPayment(payment.id);
       }
       notifyClientPaymentChanged(payment.clientId);
       showOwnerSuccess("Wpłata została potwierdzona.", {
         id: `owner-payment-confirmed-${payment.id}`,
       });
       await loadPayments();
+      return confirmedPayment;
     } catch (err) {
       showOwnerError(err, "Nie udało się potwierdzić wpłaty.", {
         id: `owner-payment-confirm-error-${payment.id}`,
       });
     } finally {
+      mutationLock.current = false;
       setProcessingId(null);
     }
   }
@@ -527,15 +538,28 @@ function OwnerPaymentsPageContent({
         />
       ) : null}
 
+      {receiptReminder.payment ? (
+        <PaymentActionConfirmModal
+          payment={receiptReminder.payment}
+          {...paymentReceiptReminderCopy}
+          error={receiptReminder.error}
+          processing={receiptReminder.processing || loading || processingId !== null}
+          onClose={() => { if (!mutationLock.current) receiptReminder.close(); }}
+          onConfirm={() => { if (!mutationLock.current && !loading) void receiptReminder.confirm(); }}
+        />
+      ) : null}
+
       {paymentAction ? (
         <PaymentActionConfirmModal
           payment={paymentAction.payment}
           processing={processingId === paymentAction.payment.id}
           {...getPaymentActionModalCopy(paymentAction.type)}
-          onClose={() => setPaymentAction(null)}
+          onClose={() => { if (!mutationLock.current) setPaymentAction(null); }}
           onConfirm={async () => {
+            if (mutationLock.current) return;
             if (paymentAction.type === "confirm") {
-              await handleConfirm(paymentAction.payment);
+              const confirmedPayment = await handleConfirm(paymentAction.payment);
+              if (owner) receiptReminder.open(confirmedPayment);
             }
             if (paymentAction.type === "issueReceipt") {
               await handleIssueReceipt(paymentAction.payment);

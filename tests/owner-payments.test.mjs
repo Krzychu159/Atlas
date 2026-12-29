@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import React from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { load, hooks, find, deferred, settle } from "./owner-read-harness.mjs";
+import { receiptReminderHooks } from "./payment-receipt-harness.mjs";
 
 const month = load("app/lib/formatters/month.ts");
 const filtersModule = load("app/(app)/owner/payments/components/PaymentFilters.tsx", { "@/app/lib/formatters/month": month });
@@ -52,7 +53,7 @@ test("Owner receipt filter offers three choices, counts as active and clears wit
   assert.equal(find(render(defaults, false).props.advanced, node => node.props.label === "Paragon"), null);
 });
 
-function paymentsFixture(search = "", response = query => ({ items: [{ id: query.page, amount: 1 }], page: query.page, pageSize: 25, totalCount: 48, totalPages: 2, totals })) {
+function paymentsFixture(search = "", response = query => ({ items: [{ id: query.page, amount: 1 }], page: query.page, pageSize: 25, totalCount: 48, totalPages: 2, totals }), actions = {}) {
   const h = hooks(), queries = [], urls = [], state = { response, locationId: 2 };
   const reader = load("app/(app)/owner/components/use-owner-read.ts", { react: h.react, "@/app/lib/backend": { getErrorMessage: (_, fallback) => fallback } }, { setTimeout: h.window.setTimeout, clearTimeout: h.window.clearTimeout });
   const urlState = load("app/(app)/owner/components/list-url-state.ts");
@@ -60,14 +61,16 @@ function paymentsFixture(search = "", response = query => ({ items: [{ id: query
     react: h.react,
     "next/navigation": { usePathname: () => "/owner/payments", useSearchParams: () => new URLSearchParams(search) },
     "@/app/lib/owner/location-filter": { useOwnerLocationFilter: () => ({ selectedLocationId: state.locationId }) },
-    "@/app/lib/session-corrections": { usePaymentDateCorrectionRevision: () => 0 },
+    "@/app/lib/session-corrections": { usePaymentDateCorrectionRevision: () => 0, notifyClientPaymentChanged() {} },
+    "@/app/components/payments/use-payment-receipt-reminder": receiptReminderHooks(h),
+    "@/app/components/payments/PaymentActionConfirmModal": load("app/components/payments/PaymentActionConfirmModal.tsx"),
     "@/app/lib/owner/payment-list-query": { paymentListQuery },
     "@/app/lib/formatters/month": month,
     "./components/PaymentFilters": filtersModule,
     "./components/PaymentTotalsSummary": { PaymentTotalsSummary },
     "../components/use-owner-read": reader,
     "../components/list-url-state": { ...urlState, useListUrlSync: params => urls.push(params), useListScrollRestoration() {} },
-    "@/app/lib/owner/billing": { getOwnerPayments: async query => { queries.push(query); return state.response(query); } },
+    "@/app/lib/owner/billing": { ...load("app/lib/owner/billing.ts"), getOwnerPayments: async query => { queries.push(query); return state.response(query); }, confirmClientPayment: actions.confirm, issuePaymentReceipt: actions.issue },
     "@/app/lib/owner/trainers": { getTrainers: async () => [] },
   }).default;
   const root = () => Page().props.children;
@@ -155,5 +158,80 @@ test("zero and pending-only summaries always show the confirmed sum and hide unu
   assert.doesNotMatch(pending, /Odrzucone, anulowane i cofnięte:/);
   for (const [confirmedCount, label] of [[1, "wpłata"], [2, "wpłaty"], [12, "wpłat"], [22, "wpłaty"], [114, "wpłat"]]) {
     assert.ok(summaryText([{ ...zeroTotals[0], confirmedCount }]).includes(`(${confirmedCount} ${label})`));
+  }
+});
+
+const receiptPayment = {
+  id: 12, clientId: 7, clientName: "Anna Kowalska", clientPackageId: 71, packageName: "8 treningów",
+  amount: 120, currency: "PLN", method: 3, status: 2, confirmedAt: "2026-11-04T10:00:00Z",
+  receiptRequired: true, receiptStatus: "ManualRequired", paymentDate: "2026-11-04T10:00:00Z",
+};
+
+function ownerReceiptFixture({ confirm, issue, payment = receiptPayment } = {}) {
+  let row = { ...receiptPayment, status: 1, confirmedAt: null, receiptRequired: false };
+  const calls = { confirm: [], issue: [] };
+  const f = paymentsFixture("hasReceipt=false", query => ({ items: row.receiptStatus === "Issued" ? [] : [row], page: query.page, pageSize: 25, totalCount: 1, totalPages: 1, totals }), {
+    confirm: async id => { calls.confirm.push(id); row = confirm ? await confirm() : payment; return row; },
+    issue: async id => { calls.issue.push(id); row = issue ? await issue() : { ...row, receiptStatus: "Issued" }; return row; },
+  });
+  return {
+    ...f, calls,
+    openConfirmation() { find(f.render(), node => node.props.dateCorrectionPortal === "owner").props.onConfirm(row); },
+    confirmation: () => find(f.render(), node => node.props.confirmLabel === "Potwierdź wpłatę"),
+    reminder: () => find(f.render(), node => node.props.cancelLabel === "Zrobię to później"),
+  };
+}
+
+test("owner list replaces successful payment confirmation with the same receipt reminder and can defer it", async () => {
+  const pending = deferred();
+  const f = ownerReceiptFixture({ confirm: () => pending.promise });
+  await f.flush(); f.openConfirmation();
+  const confirming = f.confirmation().props.onConfirm();
+  await f.confirmation().props.onConfirm();
+  assert.equal(f.reminder(), null);
+  assert.deepEqual(f.calls.confirm, [12]);
+  pending.resolve(receiptPayment); await confirming;
+  assert.equal(f.confirmation(), null);
+  assert.equal(f.reminder().props.payment.receiptRequired, true);
+  assert.deepEqual(f.calls.issue, []);
+  f.reminder().props.onClose();
+  assert.equal(f.reminder(), null);
+  assert.equal(find(f.render(), node => node.props.dateCorrectionPortal === "owner").props.payments[0].status, 2);
+  f.h.unmount();
+});
+
+test("owner list retries only the receipt, prevents duplicate clicks and reloads the receipt filter afterwards", async () => {
+  let attempts = 0;
+  const pending = deferred();
+  const f = ownerReceiptFixture({ issue: async () => {
+    if (++attempts === 1) throw new Error("offline");
+    return pending.promise;
+  } });
+  await f.flush(); f.openConfirmation(); await f.confirmation().props.onConfirm();
+  f.reminder().props.onConfirm(); await settle();
+  assert.equal(f.reminder().props.error, "Nie udało się oznaczyć paragonu.");
+  f.reminder().props.onConfirm(); f.reminder().props.onConfirm(); f.reminder().props.onClose();
+  assert.equal(f.reminder().props.processing, true);
+  pending.resolve({ ...receiptPayment, receiptStatus: "Issued" }); await settle();
+  assert.equal(f.reminder(), null);
+  assert.deepEqual(f.calls.confirm, [12]);
+  assert.deepEqual(f.calls.issue, [12, 12]);
+  assert.equal(f.queries.at(-1).hasReceipt, false);
+  assert.equal(find(f.render(), node => node.props.dateCorrectionPortal === "owner").props.payments.length, 0);
+  f.h.unmount();
+});
+
+test("owner list does not remind after failed confirmation or when the confirmed payment needs no receipt", async () => {
+  for (const options of [
+    { confirm: async () => { throw new Error("offline"); } },
+    { payment: { ...receiptPayment, receiptRequired: false } },
+    { payment: { ...receiptPayment, receiptStatus: "Issued" } },
+  ]) {
+    const f = ownerReceiptFixture(options);
+    await f.flush(); f.openConfirmation(); await f.confirmation().props.onConfirm();
+    assert.equal(f.reminder(), null);
+    assert.deepEqual(f.calls.confirm, [12]);
+    assert.deepEqual(f.calls.issue, []);
+    f.h.unmount();
   }
 });

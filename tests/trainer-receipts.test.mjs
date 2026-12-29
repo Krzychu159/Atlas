@@ -1,6 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { load, hooks, find, deferred, settle } from "./owner-read-harness.mjs";
+import { receiptReminderHooks, trainerReceiptRules as receiptRules } from "./payment-receipt-harness.mjs";
 
 test("trainer receipts use the trainer portal endpoints", async () => {
   const calls = [];
@@ -45,12 +46,9 @@ const confirmedPayment = {
 };
 
 const reportedPayment = { ...confirmedPayment, status: 1, source: 2, confirmedAt: null, canConfirm: true, receiptRequired: false };
-const receiptRules = load("app/lib/trainer/payment-receipts.ts", {
-  "../payments/display": load("app/lib/payments/display.ts"),
-});
 
 function paymentPage({ basePath = "/trainer", payment = confirmedPayment, reported = null, create, confirm, issue, failRefresh = false } = {}) {
-  const h = hooks(), calls = { create: 0, confirm: [], issue: [] };
+  const h = hooks(), calls = { create: 0, confirm: [], issue: [], issuePortal: [] };
   let saved = null;
   const client = { id: 7, fullName: "Anna Kowalska", locationId: 1, isArchived: false };
   const createPayment = async () => {
@@ -62,6 +60,13 @@ function paymentPage({ basePath = "/trainer", payment = confirmedPayment, report
     calls.confirm.push(id);
     saved = confirm ? await confirm() : payment;
     return saved;
+  };
+  const issuePayment = async (id, portal) => {
+    calls.issue.push(id);
+    calls.issuePortal.push(portal);
+    const updated = issue ? await issue() : { ...payment, receiptStatus: "Issued", receiptIssuedAt: "2026-11-04T10:05:00Z" };
+    saved = { ...(saved || payment), ...updated };
+    return updated;
   };
   const readBilling = async () => {
     if (saved && failRefresh) throw new Error("offline");
@@ -82,8 +87,9 @@ function paymentPage({ basePath = "/trainer", payment = confirmedPayment, report
     react: h.react,
     "@/app/components/payments/PaymentEntryModal": { PaymentEntryModal: Entry },
     "@/app/components/payments/PaymentActionConfirmModal": confirmation,
+    "@/app/components/payments/use-payment-receipt-reminder": receiptReminderHooks(h),
     "@/app/lib/backend": { ApiError },
-    "@/app/lib/owner/billing": { ...load("app/lib/owner/billing.ts"), getClientBilling: readBilling, confirmClientPayment: confirmPayment },
+    "@/app/lib/owner/billing": { ...load("app/lib/owner/billing.ts"), getClientBilling: readBilling, confirmClientPayment: confirmPayment, issuePaymentReceipt: id => issuePayment(id, "owner") },
     "@/app/lib/owner/clients": {
       getClient: async () => client, getClientSubscription: async () => ({ nextPackage: null }),
       getClientSubscriptionUsage: async () => null, getClientRefunds: async () => ({ items: [] }),
@@ -95,10 +101,7 @@ function paymentPage({ basePath = "/trainer", payment = confirmedPayment, report
       getTrainerPortalClientSubscription: async () => null, getTrainerPortalClientSubscriptionUsage: async () => null,
       createTrainerPortalClientPayment: createPayment,
       confirmTrainerPortalPayment: confirmPayment,
-      issueTrainerPortalPaymentReceipt: async id => {
-        calls.issue.push(id);
-        return issue ? issue() : { ...payment, receiptStatus: "Issued", receiptIssuedAt: "2026-11-04T10:05:00Z" };
-      },
+      issueTrainerPortalPaymentReceipt: id => issuePayment(id, "trainer"),
     },
     "@/app/lib/trainer/packages": { getTrainerPackages: async () => [] },
     "@/app/lib/trainer/portal-mappers": { trainerPortalClientToClient: value => value },
@@ -219,9 +222,8 @@ test("a failed receipt can be retried in the reminder without creating another p
   page.h.unmount();
 });
 
-test("the reminder respects receipt eligibility and stays limited to new trainer payments", async () => {
+test("the reminder respects receipt eligibility", async () => {
   for (const overrides of [
-    { basePath: "/owner" },
     { payment: { ...confirmedPayment, receiptRequired: false } },
     { payment: { ...confirmedPayment, receiptRequired: undefined } },
     { payment: { ...confirmedPayment, status: 1, confirmedAt: null } },
@@ -257,7 +259,7 @@ test("a billing refresh failure still allows marking the successfully saved paym
   page.h.unmount();
 });
 
-for (const [view, fixture] of [["client profile", paymentPage], ["trainer payment list", trainerPaymentsPage]]) {
+for (const [view, fixture] of [["trainer client profile", paymentPage], ["owner client profile", options => paymentPage({ ...options, basePath: "/owner" })], ["trainer payment list", trainerPaymentsPage]]) {
   test(`${view}: confirming a client-reported payment opens its receipt reminder after success`, async () => {
     const pending = deferred();
     const page = fixture({ reported: reportedPayment, confirm: () => pending.promise });
@@ -324,11 +326,19 @@ for (const [view, fixture] of [["client profile", paymentPage], ["trainer paymen
   });
 }
 
-test("the owner confirming a client-reported payment does not receive the trainer reminder", async () => {
-  const page = paymentPage({ basePath: "/owner", reported: reportedPayment });
-  await page.start(); page.openConfirmation();
-  await page.confirmation().props.onConfirm();
-  assert.deepEqual(page.calls.confirm, [12]);
+test("the owner adding a payment can defer or immediately mark its receipt through the owner portal", async () => {
+  const page = paymentPage({ basePath: "/owner" });
+  await page.start(); page.open(); await page.save();
+  assert.equal(page.entry().props.open, false);
+  assert.equal(page.reminder().props.payment.id, 12);
+  assert.deepEqual(page.calls.issue, []);
+  page.reminder().props.onClose();
   assert.equal(page.reminder(), null);
+  assert.equal(page.history()[0].receiptStatus, "ManualRequired");
+  page.open(); page.entry().props.onAmountChange("120"); await page.save();
+  page.reminder().props.onConfirm(); await settle();
+  assert.equal(page.reminder(), null);
+  assert.deepEqual(page.calls.issuePortal, ["owner"]);
+  assert.equal(page.history()[0].receiptStatus, "Issued");
   page.h.unmount();
 });
