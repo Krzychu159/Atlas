@@ -1,9 +1,11 @@
 "use client";
 
-import { Building2, MapPin, Search, SlidersHorizontal, X } from "lucide-react";
+import { ChevronLeft, ChevronRight, Search, SlidersHorizontal, X } from "lucide-react";
 import { Button } from "@/app/components/ui/button";
 import { CustomSelect } from "@/app/components/ui/custom-select";
 import { DateRangeFilter } from "@/app/components/ui/date-range-filter";
+import { MonthPicker } from "@/app/components/ui/month-picker";
+import { currentPolishMonthValue, parseMonthValue, shiftMonthValue } from "@/app/lib/formatters/month";
 import type { Location } from "@/app/lib/owner/locations";
 import {
   getCurrentMonthRange,
@@ -67,8 +69,6 @@ export default function ExpenseFilters({
   value,
   categories,
   paymentStatuses,
-  legalEntities,
-  locations,
   advancedOpen,
   hasActiveFilters,
   onChange,
@@ -78,6 +78,16 @@ export default function ExpenseFilters({
   onAdvancedToggle,
   onClear,
 }: ExpenseFiltersProps) {
+  const anchorMonth = value.from.slice(0, 7) || value.to.slice(0, 7) || currentPolishMonthValue();
+  const monthRange = expenseMonthRange(anchorMonth);
+  const selectedMonth = monthRange?.from === value.from && monthRange.to === value.to ? anchorMonth : "";
+  const previousMonth = shiftMonthValue(anchorMonth, -1);
+  const nextMonth = shiftMonthValue(anchorMonth, 1);
+  function selectMonth(month: string | null) {
+    const range = month ? expenseMonthRange(month) : null;
+    if (range) onIssueDateChange(range);
+  }
+
   return (
     <section className="card-shell overflow-visible p-4 md:p-5">
       {/* Podstawowe filtry listy */}
@@ -96,12 +106,26 @@ export default function ExpenseFilters({
         </label>
 
         <div className="grid min-w-0 gap-3 sm:grid-cols-2 xl:flex xl:w-auto">
-          <DateRangeFilter
-            label="Data wystawienia"
-            value={{ from: value.from, to: value.to }}
-            onChange={onIssueDateChange}
-            className="xl:w-[230px]"
-          />
+          <div role="group" aria-label="Miesiąc wydatków" className="flex h-12 min-w-0 items-center rounded-[var(--radius-lg)] border border-white/5 bg-surface-container-lowest xl:w-[250px]">
+            <button type="button" aria-label="Poprzedni miesiąc" title="Poprzedni miesiąc" disabled={!previousMonth} onClick={() => selectMonth(previousMonth)} className={monthNavButtonClassName}>
+              <ChevronLeft size={17} />
+            </button>
+            <div className="flex min-w-0 flex-1 flex-col justify-center">
+              <span aria-hidden="true" className="text-center text-[10px] font-semibold uppercase tracking-wider text-on-surface-muted">
+                {selectedMonth || (!value.from && !value.to) ? "Miesiąc" : "Własny zakres dat"}
+              </span>
+              <MonthPicker
+                value={selectedMonth}
+                ariaLabel="Miesiąc wydatków"
+                onChange={selectMonth}
+                icon={null}
+                className="w-full truncate rounded-[var(--radius-md)] text-center text-sm font-semibold text-on-surface transition hover:text-primary-light focus-visible:outline-none focus-visible:shadow-[0_0_0_2px_var(--color-primary-light)]"
+              />
+            </div>
+            <button type="button" aria-label="Następny miesiąc" title="Następny miesiąc" disabled={!nextMonth} onClick={() => selectMonth(nextMonth)} className={monthNavButtonClassName}>
+              <ChevronRight size={17} />
+            </button>
+          </div>
           <CustomSelect
             label="Status"
             value={value.paymentStatus}
@@ -121,6 +145,8 @@ export default function ExpenseFilters({
             variant={advancedOpen ? "primary" : "secondary"}
             icon={<SlidersHorizontal size={16} />}
             onClick={onAdvancedToggle}
+            aria-expanded={advancedOpen}
+            aria-controls="expense-advanced-filters"
             className="xl:w-auto"
           >
             Więcej filtrów
@@ -135,7 +161,7 @@ export default function ExpenseFilters({
 
       {/* Filtry działalności, lokalizacji i terminów */}
       {advancedOpen ? (
-        <div className="mt-4 grid gap-3 border-t border-white/5 pt-4 sm:grid-cols-2 xl:grid-cols-4">
+        <div id="expense-advanced-filters" className="mt-4 grid gap-3 border-t border-white/5 pt-4 sm:grid-cols-2 xl:grid-cols-4">
           {/* <CustomSelect
             label="Działalność"
             value={value.legalEntityId}
@@ -159,6 +185,11 @@ export default function ExpenseFilters({
             ]}
             onChange={(nextValue) => onChange("locationId", nextValue)}
           /> */}
+          <DateRangeFilter
+            label="Data wystawienia"
+            value={{ from: value.from, to: value.to }}
+            onChange={onIssueDateChange}
+          />
           <DateRangeFilter
             label="Termin płatności"
             value={{ from: value.dueFrom, to: value.dueTo }}
@@ -194,6 +225,15 @@ export default function ExpenseFilters({
       ) : null}
     </section>
   );
+}
+
+const monthNavButtonClassName = "mx-1 flex h-9 w-9 shrink-0 items-center justify-center rounded-[var(--radius-md)] text-primary-light transition hover:bg-white/5 focus-visible:outline-none focus-visible:shadow-[0_0_0_2px_var(--color-primary-light)] disabled:cursor-not-allowed disabled:opacity-30";
+
+function expenseMonthRange(value: string) {
+  if (!parseMonthValue(value)) return null;
+  const end = new Date(`${value}-01T12:00:00`);
+  end.setMonth(end.getMonth() + 1, 0);
+  return { from: `${value}-01`, to: `${value}-${String(end.getDate()).padStart(2, "0")}` };
 }
 
 function MobileQuickFilters({
