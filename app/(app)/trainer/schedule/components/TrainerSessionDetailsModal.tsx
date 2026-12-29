@@ -11,6 +11,7 @@ import { ModalFooter, ModalHeader, ModalOverlay } from "@/app/components/ui/moda
 import { getSessionStatusLabel } from "@/app/(app)/owner/schedule/session-utils";
 import { sessionTrainingType, userTrainingType } from "@/app/lib/user-messages";
 import type { TrainerSessionDetails } from "@/app/lib/trainer/portal";
+import SessionCoachingModal, { SessionCoachingButton } from "@/app/components/clients/coaching/SessionCoachingModal";
 
 export type TrainerSeriesActions = {
   busy: "sync" | "delete" | null;
@@ -20,6 +21,7 @@ export type TrainerSeriesActions = {
 
 export default function TrainerSessionDetailsModal({ session, onClose, onEdit, series }: { session: TrainerSessionDetails; onClose: () => void; onEdit?: () => void; series?: TrainerSeriesActions }) {
   const [confirmDelete, setConfirmDelete] = useState(false);
+  const [coachingOpen, setCoachingOpen] = useState(false);
   const participants = session.participants;
   const consultation = isConsultationSession(session);
   return (
@@ -27,6 +29,7 @@ export default function TrainerSessionDetailsModal({ session, onClose, onEdit, s
       <div role="dialog" aria-modal="true" aria-label="Szczegóły zajęć" className="relative z-10 flex max-h-[92vh] w-full max-w-[1000px] flex-col overflow-hidden rounded-[var(--radius-xl)] bg-surface-container shadow-ambient">
         <div className="min-h-0 flex-1 overflow-y-auto p-5 md:p-6">
           <ModalHeader title={session.title || (consultation ? "Konsultacja" : "Sesja treningowa")} description={dateLabel(session.startAt) + " – " + dateLabel(session.endAt)} onClose={onClose} />
+          {!consultation && Boolean(participants?.length) ? <SessionCoachingButton onClick={() => setCoachingOpen(true)} /> : null}
           <dl className="mt-4 grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
             <Detail label="Trener" value={session.trainerFullName || "Brak danych"} />
             <Detail label="Lokalizacja" value={session.locationName || "Brak danych"} />
@@ -72,6 +75,7 @@ export default function TrainerSessionDetailsModal({ session, onClose, onEdit, s
         </div>
         <ModalFooter>{session.canEdit === true && onEdit ? <Button onClick={onEdit}>Edytuj zajęcia</Button> : null}<Button variant="secondary" onClick={onClose}>Zamknij</Button></ModalFooter>
       </div>
+      {coachingOpen ? <SessionCoachingModal key={session.id} session={session} role="trainer" readOnly={session.canEdit !== true} onClose={() => setCoachingOpen(false)} /> : null}
       {series && confirmDelete ? <ModalOverlay onClose={series.busy ? undefined : () => setConfirmDelete(false)}>
         <div role="alertdialog" aria-modal="true" className="relative w-full max-w-[480px] overflow-hidden rounded-[var(--radius-xl)] bg-surface-container shadow-ambient">
           <div className="p-5 md:p-6">

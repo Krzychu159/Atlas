@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { createDemoData, parseDemoData, type CoachingData } from "./demo-data";
 
-// Only fictional demo data is stored here. This module never calls the application's services.
+// Exercise results and plans stay local. Visit references come from the read-only calendar adapters.
 export function useCoachingDemo(storageKey: string, profile: string) {
   const [data, setData] = useState<CoachingData | null>(null);
   const [persistent, setPersistent] = useState(true);
@@ -22,7 +22,12 @@ export function useCoachingDemo(storageKey: string, profile: string) {
       if (restored) { current.current = restored; setData(restored); }
     };
     window.addEventListener("storage", synchronize);
-    return () => { window.clearTimeout(timer); window.removeEventListener("storage", synchronize); };
+    const sameTab = (event: Event) => {
+      const detail = (event as CustomEvent<{ key: string; data: CoachingData }>).detail;
+      if (detail.key === storageKey) { current.current = detail.data; setData(detail.data); }
+    };
+    window.addEventListener("atlas-coaching-change", sameTab);
+    return () => { window.clearTimeout(timer); window.removeEventListener("storage", synchronize); window.removeEventListener("atlas-coaching-change", sameTab); };
   }, [storageKey, profile]);
 
   const update = useCallback((change: (previous: CoachingData) => CoachingData) => {
@@ -31,6 +36,7 @@ export function useCoachingDemo(storageKey: string, profile: string) {
     current.current = next; setData(next);
     try { localStorage.setItem(storageKey, JSON.stringify(next)); setPersistent(true); }
     catch { setPersistent(false); }
+    window.dispatchEvent(new CustomEvent("atlas-coaching-change", { detail: { key: storageKey, data: next } }));
   }, [storageKey]);
 
   const reset = useCallback(() => update(() => createDemoData(profile)), [update, profile]);

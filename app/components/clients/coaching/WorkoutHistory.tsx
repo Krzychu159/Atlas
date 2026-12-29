@@ -1,0 +1,19 @@
+"use client";
+import { useState } from "react";
+import { Copy, Info, Pencil } from "lucide-react";
+import { Action, Dialog, LineChart } from "./CoachingUI";
+import { formatDate, numeric, unit, type Workout } from "./demo-data";
+import s from "./coaching.module.css";
+export function WorkoutDetails({ workout, onClose, onEdit, onRepeat }: { workout: Workout; onClose: () => void; onEdit?: () => void; onRepeat: () => void }) {
+  return <Dialog wide title={workout.name} description={`${formatDate(workout.date)} · ${workout.trainer} · ${workout.mode}`} onClose={onClose} footer={<>{onEdit ? <Action onClick={onEdit}><Pencil size={14} />Edytuj zapis</Action> : null}<Action primary onClick={onRepeat}><Copy size={14} />Użyj jako planu</Action></>}><div className={s.tableScroll}><table className={s.table}><thead><tr><th>Ćwiczenie</th><th>Założenia</th><th>Wykonane serie</th><th>Uwagi</th></tr></thead><tbody>{workout.exercises.map(exercise => <tr key={exercise.id}><td>{exercise.name}</td><td className={s.cellMuted}>{exercise.plannedSets} × {exercise.target} {unit(exercise.kind)}</td><td>{exercise.skipped ? "Pominięto" : exercise.sets.map(set => set.value ? `${set.value} ${unit(exercise.kind)}${set.load ? ` × ${set.load} ${exercise.loadUnit}` : ""}${set.done ? "" : " (niepotwierdzona)"}` : "—").join(" / ")}</td><td className={s.cellMuted}>{exercise.note || "—"}</td></tr>)}</tbody></table></div>{workout.note ? <div style={{ marginTop: 18 }}><div className={s.infoLabel}>Podsumowanie</div><p className={s.body}>{workout.note}</p></div> : null}{workout.nextNote ? <div className={s.notice} style={{ marginTop: 15 }}><Info size={14} />{workout.nextNote}</div> : null}</Dialog>;
+}
+
+export function ProgressView({ history }: { history: Workout[] }) {
+  const choices = [...new Map(history.flatMap(workout => workout.exercises).map(exercise => [`${exercise.name}|${exercise.kind}|${exercise.loadUnit}`, exercise])).entries()];
+  const [selected, setSelected] = useState(choices[0]?.[0] ?? "");
+  const exercise = choices.find(([key]) => key === selected)?.[1];
+  const records = [...history].reverse().flatMap(workout => workout.exercises.filter(item => `${item.name}|${item.kind}|${item.loadUnit}` === selected && !item.skipped).map(item => ({ date: workout.date, exercise: item })));
+  const weight = exercise?.loadUnit.startsWith("kg");
+  const points = records.flatMap(record => { const values = record.exercise.sets.filter(set => set.done).map(set => numeric(weight ? set.load : set.value)).filter((value): value is number => value !== null); return values.length ? [{ label: formatDate(record.date, true), value: Math.max(...values) }] : []; });
+  return <div className={s.progressContent}><div className={s.progressControls}><div><h3>{weight ? "Największe potwierdzone obciążenie" : "Najwyższy potwierdzony wynik serii"}</h3><p className={s.muted}>Ten sam wariant ćwiczenia i sposób liczenia obciążenia.</p></div><select className={s.select} aria-label="Ćwiczenie do porównania" value={selected} onChange={event => setSelected(event.target.value)}>{choices.map(([key, item]) => <option key={key} value={key}>{item.name}{item.loadUnit ? ` · ${item.loadUnit}` : ""}</option>)}</select></div><LineChart points={points} label={exercise?.name ?? "Postępy"} suffix={` ${weight ? exercise?.loadUnit : unit(exercise?.kind ?? "reps")}`} /><div className={s.tableScroll}><table className={s.table}><thead><tr><th>Data</th><th>Kolejne serie</th><th>Uwagi</th></tr></thead><tbody>{records.map((record, index) => <tr key={`${record.date}-${index}`}><td>{formatDate(record.date, true)}</td><td>{record.exercise.sets.filter(set => set.done).map(set => `${set.value} ${unit(record.exercise.kind)}${set.load ? ` × ${set.load} ${record.exercise.loadUnit}` : ""}`).join(" / ") || "Brak potwierdzonych serii"}</td><td className={s.cellMuted}>{record.exercise.note || "—"}</td></tr>)}</tbody></table></div></div>;
+}

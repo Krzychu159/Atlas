@@ -218,6 +218,70 @@
 .templateAdvanced .input, .templateAdvanced .select { font-size: 11px; min-height: 35px; }
 .focusDialog .trainingToolbar { padding-top: 3px; }
 .focusDialog { width: min(100%, 1250px); }
+.visitContext { display: flex; align-items: center; gap: 13px; padding: 17px 20px; background: color-mix(in srgb, var(--color-primary) 5%, var(--color-surface-container-low)); border-bottom: 1px solid var(--color-outline-variant); }
+.visitContext > svg { flex-shrink: 0; color: var(--color-primary-light); }
+.visitMain { display: flex; flex-direction: column; min-width: 0; gap: 5px; flex: 1; }
+.visitSelect { width: 100%; max-width: 700px; min-height: 32px; padding: 3px 25px 3px 0; font-size: 15px; font-weight: 650; color: var(--color-on-surface); background: transparent; text-overflow: ellipsis; }
+.visitSelect option { background: var(--color-surface-container); font-size: 13px; }
+.visitMeta { font-size: 11px; color: var(--color-on-surface-muted); }
+.visitEmpty { display: flex; align-items: center; flex-direction: column; gap: 16px; padding: 32px 20px; text-align: center; font-size: 13px; color: var(--color-on-surface-muted); }
+.recordBanner { display: flex; flex-wrap: wrap; gap: 12px; align-items: center; justify-content: space-between; padding: 10px 20px; background: var(--color-surface-container-low); font-size: 12px; color: var(--color-on-surface-muted); }
+.recordBanner .button { min-height: 33px; }
+.outstanding { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; padding: 12px 20px; border-top: 1px solid var(--color-outline-variant); font-size: 11px; color: var(--color-on-surface-muted); }
+.outstanding button { display: inline-flex; gap: 6px; align-items: center; padding: 5px 8px; border-radius: 6px; background: var(--color-surface-container-high); color: var(--color-on-surface-variant); }
+.planContent { padding: 23px; }
+.planHeading { display: flex; justify-content: space-between; align-items: flex-start; gap: 20px; }
+.planHeading h3 { margin: 6px 0; font-size: 20px; font-weight: 650; letter-spacing: -.025em; }
+.planHeading .historyMeta { display: block; margin-top: 9px; }
+.planRoutines { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 260px), 1fr)); gap: 12px; margin: 23px 0; }
+.planRoutine { position: relative; display: flex; flex-direction: column; align-items: flex-start; gap: 7px; padding: 19px; text-align: left; background: var(--color-surface-container-low); border: 1px solid var(--color-outline-variant); border-radius: 12px; }
+.planRoutine:hover { border-color: var(--color-primary-light); }
+.planRoutine strong { padding-right: 20px; font-size: 13px; font-weight: 650; }
+.planRoutine span { font-size: 11px; color: var(--color-on-surface-muted); }
+.planRoutine p { font-size: 11px; line-height: 1.8; margin-top: 5px; color: var(--color-on-surface-variant); }
+.planRoutine > svg { position: absolute; top: 20px; right: 16px; color: var(--color-on-surface-muted); }
+.planActions { display: flex; flex-wrap: wrap; gap: 8px; }
+.archivedPlans { margin-top: 20px; border-top: 1px solid var(--color-outline-variant); padding-top: 16px; font-size: 12px; }
+.archivedPlans summary { cursor: pointer; margin-bottom: 10px; color: var(--color-on-surface-muted); }
+.planMeta { display: grid; grid-template-columns: 1fr 1.3fr 145px 145px; gap: 14px; margin-bottom: 20px; }
+.routineTabs, .participantTabs { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 18px; }
+.routineTabs button, .participantTabs button { min-height: 36px; display: inline-flex; gap: 6px; align-items: center; padding: 7px 12px; font-size: 12px; color: var(--color-on-surface-muted); background: var(--color-surface-container-low); border-radius: 8px; }
+.routineTabs button[aria-pressed=true], .participantTabs button[aria-pressed=true] { color: var(--color-primary-light); background: color-mix(in srgb, var(--color-primary) 13%, transparent); }
+.routineHeading { display: flex; gap: 8px; align-items: center; margin-bottom: 19px; }
+.routineHeading > input:first-child { width: 34%; font-weight: 650; }
+.routineHeading > input:nth-child(2) { flex: 1; }
+.templateEditRow > div:first-child { min-width: 0; }
+.templateEditRow > div:first-child > input { width: 100%; }
+.planCell { min-width: 0; }
+.planCell > span { display: none; }
+.planCell input { width: 100%; }
+.editorKeyboard { margin-right: auto; font-size: 10px; color: var(--color-on-surface-muted); }
+.calendarLaunch { display: flex; align-items: center; justify-content: space-between; gap: 15px; margin: 18px 0; padding: 15px 17px; border-radius: 12px; background: color-mix(in srgb, var(--color-primary) 7%, var(--color-surface-container-low)); }
+.calendarLaunch > div { display: flex; flex-direction: column; gap: 4px; }
+.calendarLaunch strong { font-size: 13px; font-weight: 650; }
+.calendarLaunch span { font-size: 11px; color: var(--color-on-surface-muted); }
+.calendarDemo { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; color: var(--color-on-surface-muted); font-size: 10px; margin-bottom: 16px; }
+.calendarProfile { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin-bottom: 14px; }
+.calendarProfile > strong { font-size: 15px; }
+.calendarProfile a { display: flex; align-items: center; gap: 4px; font-size: 11px; color: var(--color-primary-light); }
+@media (max-width: 950px) { .planMeta { grid-template-columns: 1fr 1fr; } }
+@media (max-width: 700px) {
+  .visitContext { padding: 14px 12px; gap: 9px; align-items: flex-start; }
+  .visitContext > svg { margin-top: 4px; width: 15px; }
+  .visitSelect { font-size: 13px; min-height: 36px; }
+  .visitMeta { font-size: 10px; line-height: 1.8; }
+  .planContent { padding: 16px 12px; }
+  .planHeading { flex-wrap: wrap; gap: 14px; }
+  .planHeading h3 { font-size: 17px; }
+  .planActions { flex-direction: column; align-items: stretch; }
+  .planMeta { gap: 12px; } .planMeta > div:nth-child(-n+2) { grid-column: 1 / -1; }
+  .routineHeading { flex-wrap: wrap; } .routineHeading > input:first-child { width: calc(100% - 90px); }
+  .routineHeading > input:nth-child(2) { order: 4; flex: 1 1 100%; }
+  .editorKeyboard { display: none; }
+  .calendarLaunch { flex-direction: column; align-items: stretch; }
+  .calendarProfile { flex-wrap: wrap; }
+  .recordBanner { padding: 12px; }
+}
 @media (max-width: 1350px) { .templateDescription { display: none; } }
 @media (max-width: 700px) {
   .trainingHeader { padding: 10px 12px; flex-wrap: wrap; gap: 7px 14px; }
@@ -240,10 +304,10 @@
   .previousResult { grid-column: 1 / -1; grid-row: 2; flex-direction: row; align-items: baseline; justify-content: flex-start; gap: 7px; min-height: 20px; padding-left: 23px; font-size: 10px; }
   .previousResult::before { content: 'Ostatnio:'; font-size: 9px; color: var(--color-on-surface-muted); }
   .seriesStrip { grid-column: 1 / -1; grid-row: 3; display: flex; overflow-x: auto; min-width: 0; gap: 7px; scrollbar-width: thin; padding-bottom: 2px; }
-  .seriesCell { min-width: 94px; flex: 0 0 94px; padding: 4px 2px; }
+  .seriesCell { min-width: 100px; flex: 0 0 100px; padding: 4px 2px; }
   .mobileSetLabel { display: flex; justify-content: space-between; gap: 3px; font-size: 9px; color: var(--color-on-surface-muted); padding: 2px 4px 3px; }
   .mobileSetLabel span { font-size: 8px; opacity: .7; }
-  .seriesInput { width: 32px; min-height: 34px; font-size: 16px; padding: 0 1px; }
+  .seriesInput { width: 34px; min-height: 34px; font-size: 16px; padding: 0; }
   .setCheck { width: 20px; min-height: 30px; }
   .addSeriesCell { display: none; } .rowExpansion { margin-top: 4px; }
   .rowExpansion .input { font-size: 16px; min-height: 38px; }
@@ -259,4 +323,10 @@
   .templateFormHeader { grid-template-columns: 1fr; gap: 12px; margin-bottom: 20px; }
   .templateEditRow .input { font-size: 16px; min-height: 38px; }
   .templateAdvanced { grid-template-columns: 1fr 1fr; } .templateAdvanced .input, .templateAdvanced .select { font-size: 16px; }
+  .templateEditScroll { overflow: visible; }
+  .templateEditTable { min-width: 0; }
+  .templateEditHead { display: none; }
+  .templateEditRow { grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 10px 7px; padding: 12px 9px; margin-bottom: 10px; background: var(--color-surface-container-low); }
+  .templateEditRow > div:first-child, .templateRowTools { grid-column: 1 / -1; }
+  .planCell > span { display: block; font-size: 9px; color: var(--color-on-surface-muted); margin-bottom: 5px; }
 }

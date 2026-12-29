@@ -52,6 +52,7 @@ import SessionCorrectionHistory from "./SessionCorrectionHistory";
 import { CorrectionParticipantRows, SessionCorrectionPanel } from "./SessionCorrectionPanel";
 import GroupEnrollmentsSection from "./GroupEnrollmentsSection";
 import SessionSettlementAlert, { type SessionSettlementAlertProps } from "./SessionSettlementAlert";
+import SessionCoachingModal, { SessionCoachingButton } from "@/app/components/clients/coaching/SessionCoachingModal";
 
 export default function SessionEditorModal({
   open,
@@ -126,6 +127,7 @@ export default function SessionEditorModal({
   };
   const [values, setValues] = useState<SessionFormValues>(getInitialValues);
   const [confirmDelete, setConfirmDelete] = useState(false);
+  const [coachingOpen, setCoachingOpen] = useState(false);
   const [countsAgainstPackage, setCountsAgainstPackage] = useState(true);
   const [groupEnrollmentBusy, setGroupEnrollmentBusy] = useState(false);
   const [sessionsCharged, setSessionsCharged] = useState("1");
@@ -376,6 +378,7 @@ export default function SessionEditorModal({
             </button>
           </div>
 
+          {session && !isConsultationSession(session) && Boolean(session.participants?.length) ? <SessionCoachingButton disabled={isSaving || groupEnrollmentBusy} onClick={() => setCoachingOpen(true)} /> : null}
           {readOnly ? <p className="mt-4 text-sm text-on-surface-variant">Te zajęcia są dostępne tylko do podglądu.</p> : null}
           {consultationForm ? <div className="mt-4 rounded-[var(--radius-lg)] bg-surface-container-low px-4 py-3 text-sm">
             <span className="mr-2 rounded-full bg-primary/15 px-3 py-1 font-semibold text-primary-light">Konsultacja</span>
@@ -806,6 +809,7 @@ export default function SessionEditorModal({
           </Button>
         </div>
       </form>
+      {coachingOpen && session ? <SessionCoachingModal key={session.id} session={session} role={trainerAccess ? "trainer" : "owner"} readOnly={Boolean(readOnly)} onClose={() => setCoachingOpen(false)} /> : null}
       {confirmDelete && session && onDelete ? (
         <ConfirmDialog
           title="Usunąć sesję z grafiku?"

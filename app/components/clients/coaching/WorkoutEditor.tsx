@@ -23,7 +23,7 @@ export function WorkoutEditor({ workout, onChange, onFinish, onDiscard, persiste
   }
   function review() {
     const prepared = prepareWorkoutForSave(workout);
-    if (!prepared.ok) { toast.error(`Popraw wynik liczbowy: ${prepared.exercise}.`); return; }
+    if (!prepared.ok) { toast.error(`Wpisz poprawną liczbę w ćwiczeniu „${prepared.exercise}”.`); return; }
     const ready = prepared.workout;
     if (!workoutStats(ready).done) { toast.info("Wpisz przynajmniej jedną serię."); return; }
     setFinish(ready);
@@ -31,7 +31,7 @@ export function WorkoutEditor({ workout, onChange, onFinish, onDiscard, persiste
 
   return <>
     <div className={s.compactTable} style={{ "--series-count": columns } as CSSProperties} role="group" aria-label="Zapis serii treningowych">
-      <div className={s.compactTableHead} aria-hidden="true"><span>Ćwiczenie / założenia</span><span>Poprzedni trening</span>{Array.from({ length: columns }, (_, index) => <span key={index}>Seria {index + 1}</span>)}<span /></div>
+      <div className={s.compactTableHead} aria-hidden="true"><span>Ćwiczenie / plan</span><span>Poprzedni trening</span>{Array.from({ length: columns }, (_, index) => <span key={index}>Seria {index + 1}</span>)}<span /></div>
       {workout.exercises.map((exercise, index) => <Fragment key={exercise.id}>
         {workout.exercises[index - 1]?.section !== exercise.section ? <div className={s.compactSection}>{exercise.section || "Ćwiczenia"}</div> : null}
         <ExerciseRow exercise={exercise} index={index} columns={columns} onChange={changeExercise} onSwap={() => setPicker(exercise.id)} />
@@ -42,13 +42,13 @@ export function WorkoutEditor({ workout, onChange, onFinish, onDiscard, persiste
       <button type="button" className={s.textButton} onClick={() => setPicker("add")}><Plus size={13} />Dodaj ćwiczenie</button>
       <button type="button" className={s.textButton} onClick={() => setNotes(!notes)} aria-expanded={notes}><MessageSquare size={13} />Podsumowanie{workout.note || workout.nextNote ? " · dodano" : ""}</button>
       {onFocus ? <button type="button" className={s.textButton} onClick={onFocus}><Maximize2 size={12} />Powiększ widok</button> : null}
-      {!preview ? <button type="button" className={`${s.textButton} ${s.discardLink}`} onClick={() => setDiscard(true)} aria-label="Usuń rozpoczęty trening"><Trash2 size={12} /></button> : null}
+      {!preview ? <button type="button" className={`${s.textButton} ${s.discardLink}`} onClick={() => setDiscard(true)} aria-label="Usuń zapis treningu"><Trash2 size={12} /></button> : null}
     </div>
     {notes ? <div className={s.compactNotes}><Field label="Podsumowanie treningu"><textarea className={s.textarea} rows={2} aria-label="Podsumowanie treningu" value={workout.note} onChange={event => onChange({ ...workout, note: event.target.value })} placeholder="Co warto zapamiętać z dzisiejszego treningu?" /></Field><Field label="Na następne spotkanie"><textarea className={s.textarea} rows={2} aria-label="Wskazówka na następny trening" value={workout.nextNote} onChange={event => onChange({ ...workout, nextNote: event.target.value })} placeholder="Wskazówka dla Ciebie lub kolejnego prowadzącego" /></Field></div> : null}
-    <div className={s.workoutBottom}><div><div className={s.saved}><Check size={12} />{preview ? "Pierwszy wpis rozpocznie trening" : persistent ? "Zapisano w tej przeglądarce" : "Zapis tylko do zamknięcia strony"}</div><p className={s.keyboardHint}>Enter: następne pole / potwierdź serię · Tab: przejdź dalej</p></div><div className={s.actions}><span className={s.setCounter}>{stats.done}/{stats.total}<small>potwierdzonych serii</small></span><Action primary disabled={!entered || !workout.date} onClick={review}><CheckCheck size={15} />Zapisz trening</Action></div></div>
+    <div className={s.workoutBottom}><div><div className={s.saved}><Check size={12} />{preview ? "Wpisuj wyniki wykonanych serii" : persistent ? "Zapisano w tej przeglądarce" : "Zapis tylko do zamknięcia strony"}</div><p className={s.keyboardHint}>Enter: następne pole / potwierdź serię · Tab: przejdź dalej</p></div><div className={s.actions}><span className={s.setCounter}>{stats.done}/{stats.total}<small>potwierdzonych serii</small></span><Action primary disabled={!entered || !workout.date} onClick={review}><CheckCheck size={15} />Zapisz trening</Action></div></div>
     {picker ? <ExercisePicker title={picker === "add" ? "Dodaj ćwiczenie" : "Zamień ćwiczenie"} onClose={() => setPicker(null)} onChoose={exercise => { onChange({ ...workout, exercises: picker === "add" ? [...workout.exercises, exercise] : workout.exercises.map(item => item.id === picker ? { ...exercise, section: item.section, note: `Zamiast: ${item.name}.` } : item) }); setPicker(null); }} /> : null}
-    {finish ? <Dialog title={workoutStats(finish).done < workoutStats(finish).total ? "Zapisać częściowy trening?" : "Zapisać trening?"} description={`${workoutStats(finish).done} z ${workoutStats(finish).total} serii ma wpisany wynik.`} onClose={() => setFinish(null)} footer={<><Action onClick={() => setFinish(null)}>Wróć do ćwiczeń</Action><Action primary onClick={() => { onFinish({ ...finish, status: workoutStats(finish).done < workoutStats(finish).total ? "partial" : "completed" }); setFinish(null); }}>Zapisz wpisane serie</Action></>}><p className={s.body}>Potwierdzisz wszystkie wpisane wyniki. Puste serie pozostaną oznaczone jako nieuzupełnione, a do treningu będzie można wrócić z historii.</p></Dialog> : null}
-    {discard ? <Dialog title="Usunąć rozpoczęty trening?" description="Usuniesz wyłącznie bieżący, przykładowy zapis ćwiczeń." onClose={() => setDiscard(false)} footer={<><Action onClick={() => setDiscard(false)}>Zachowaj trening</Action><Action danger onClick={onDiscard}>Usuń trening</Action></>}><p className={s.body}>Historia i szablony pozostaną w demie.</p></Dialog> : null}
+    {finish ? <Dialog title={workoutStats(finish).done < workoutStats(finish).total ? "Zapisać częściowy trening?" : "Zapisać trening?"} description={`${workoutStats(finish).done} z ${workoutStats(finish).total} serii ma wpisany wynik.`} onClose={() => setFinish(null)} footer={<><Action onClick={() => setFinish(null)}>Wróć do ćwiczeń</Action><Action primary onClick={() => { onFinish({ ...finish, status: workoutStats(finish).done < workoutStats(finish).total ? "partial" : "completed" }); setFinish(null); }}>Zapisz wpisane serie</Action></>}><p className={s.body}>Zapiszesz wszystkie wpisane wyniki. Brakujące serie możesz uzupełnić później w historii treningów.</p></Dialog> : null}
+    {discard ? <Dialog title="Usunąć zapis treningu?" description="Usuniesz ćwiczenia i wyniki wpisane dla tej wizyty." onClose={() => setDiscard(false)} footer={<><Action onClick={() => setDiscard(false)}>Zachowaj trening</Action><Action danger onClick={onDiscard}>Usuń zapis</Action></>}><p className={s.body}>Termin wizyty w grafiku i plan klienta pozostaną bez zmian.</p></Dialog> : null}
   </>;
 }
 

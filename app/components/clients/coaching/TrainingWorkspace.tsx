@@ -1,116 +1,112 @@
 "use client";
 
 import { useState } from "react";
-import { ArrowDown, ArrowUp, Check, ChevronRight, Copy, Dumbbell, History, Info, Layers2, Pencil, Plus, Repeat2, ShieldCheck, Trash2 } from "lucide-react";
-import { NativeDateInput } from "@/app/components/ui/native-date-input";
-import { ModalHeader, ModalOverlay } from "@/app/components/ui/modal";
-import { Action, Dialog, EmptyState, Field, LineChart, coachingToast as toast } from "./CoachingUI";
-import { ExercisePicker, WorkoutEditor } from "./WorkoutEditor";
-import { formatDate, localDate, newId, numeric, repeatWorkout, unit, workoutStats, type CoachingData, type CoachingExercise, type Workout, type WorkoutTemplate } from "./demo-data";
+import { countLabel } from "@/app/lib/formatters/plural";
+import { CalendarDays, Check, ChevronRight, Copy, Dumbbell, History, Layers2, Pencil, Plus, ShieldCheck } from "lucide-react";
+import { Action, Dialog, EmptyState, Field, coachingToast as toast } from "./CoachingUI";
+import { WorkoutEditor } from "./WorkoutEditor";
+import { WorkoutDetails, ProgressView } from "./WorkoutHistory";
+import ClientPlanEditor, { blankPlan } from "./ClientPlanEditor";
+import { usePlanLibrary } from "./use-plan-library";
+import { allWorkouts, clonePlan, defaultVisit, formatDate, newId, saveVisitWorkout, visitKey, visitLabel, visitReadOnly, workoutForVisit, workoutStats, type ClientPlan, type CoachingData, type CoachingVisit, type Workout, type WorkoutTemplate } from "./demo-data";
 import s from "./coaching.module.css";
 
 type Update = (change: (previous: CoachingData) => CoachingData) => void;
+const stateLabel = (workout?: Workout) => !workout ? "Do przygotowania" : workout.status === "prepared" ? "Trening przygotowany" : workout.status === "draft" ? "W trakcie zapisu" : workout.status === "partial" ? "Zapis częściowy" : "Zapisany trening";
 
-function previewWorkout(template: WorkoutTemplate, history: Workout[], author: string): Workout {
-  return {
-    id: "preview", templateId: template.id, name: template.name, date: localDate(), trainer: author,
-    mode: template.id === "home" ? "Samodzielnie" : "Z trenerem", status: "draft", note: "", nextNote: "",
-    exercises: template.exercises.map(exercise => {
-      const previous = history.flatMap(workout => workout.exercises).find(item => !item.skipped && item.name === exercise.name && item.kind === exercise.kind && item.loadUnit === exercise.loadUnit && item.sets.some(set => set.done));
-      return { ...structuredClone(exercise), skipped: false, note: "", quickValue: undefined, quickLoad: undefined,
-        previous: previous ? previous.sets.filter(set => set.done).map(set => ({ value: set.value, load: set.load })) : exercise.previous,
-        sets: Array.from({ length: exercise.plannedSets }, (_, index) => ({ id: `${exercise.id}-preview-${index}`, value: "", load: "", done: false })),
-      };
-    }),
-  };
-}
-
-export default function TrainingWorkspace({ data, update, author, persistent, clientName, openInfo }: {
-  data: CoachingData; update: Update; author: string; persistent: boolean; clientName: string; openInfo: () => void;
+export default function TrainingWorkspace({ data, update, author, persistent, clientName, openInfo, visits, loading = false, visitsError = false, retryVisits, initialVisitId, fixedVisit, organization }: {
+  data: CoachingData; update: Update; author: string; persistent: boolean; clientName: string; openInfo?: () => void;
+  visits: CoachingVisit[]; loading?: boolean; visitsError?: boolean; retryVisits?: () => void;
+  initialVisitId?: number; fixedVisit?: CoachingVisit; organization: string;
 }) {
-  const [view, setView] = useState<"entry" | "history" | "progress">("entry");
-  const [selected, setSelected] = useState(data.templates[0]?.id ?? "");
-  const [editing, setEditing] = useState<WorkoutTemplate | null>(null);
-  const [templatesOpen, setTemplatesOpen] = useState(false);
+  const [view, setView] = useState<"entry" | "plan" | "history" | "progress">("entry");
+  const [selectedVisit, setSelectedVisit] = useState<number | undefined>(initialVisitId);
+  const [routineChoices, setRoutineChoices] = useState<Record<string, string>>({});
+  const [editingPlan, setEditingPlan] = useState<ClientPlan | null>(null);
+  const [libraryEditingId, setLibraryEditingId] = useState<string | null>(null);
+  const [libraryOpen, setLibraryOpen] = useState(false);
+  const [templateName, setTemplateName] = useState<string | null>(null);
   const [detail, setDetail] = useState<Workout | null>(null);
   const [focused, setFocused] = useState(false);
-  const history = [...data.history].sort((a, b) => b.date.localeCompare(a.date));
-  const template = data.templates.find(item => item.id === (data.draft?.templateId ?? selected)) ?? data.templates[0];
-  const workout = data.draft ?? previewWorkout(template ?? { id: "custom", name: "Trening indywidualny", description: "", exercises: [] }, history, author);
-  const last = history[0];
+  const [editingRecord, setEditingRecord] = useState<string | null>(null);
+  const [replacement, setReplacement] = useState<WorkoutTemplate | null>(null);
+  const [replaceOpen, setReplaceOpen] = useState(false);
+  const library = usePlanLibrary(organization);
+  const visit = fixedVisit ?? (selectedVisit !== undefined ? visits.find(item => item.sessionId === selectedVisit) : defaultVisit(visits));
+  const key = visit ? visitKey(visit) : "";
+  const saved = data.visitWorkouts[key];
+  const routine = data.plan.routines.find(item => item.id === routineChoices[key]);
+  const workout = visit ? workoutForVisit(data, visit, routine) : null;
+  const history = allWorkouts(data);
+  const finished = saved?.status === "completed" || saved?.status === "partial";
+  const locked = Boolean(visit && visitReadOnly(visit));
+  const readOnly = locked || (finished && editingRecord !== key);
+  const last = history.find(item => item.status === "completed" || item.status === "partial");
+  const outstanding = Object.values(data.visitWorkouts).filter(item => item.status === "draft" && item.visit && (!fixedVisit || item.visit.sessionId === fixedVisit.sessionId));
 
+  function chooseVisit(id: number) {
+    setSelectedVisit(id); setEditingRecord(null); setView("entry");
+    if (!fixedVisit) { const url = new URL(window.location.href); url.searchParams.set("visit", String(id)); window.history.replaceState(null, "", url); }
+  }
   function changeWorkout(next: Workout) {
-    update(previous => ({ ...previous, draft: { ...next, id: next.id === "preview" ? newId("workout") : next.id } }));
+    if (!visit || locked) return;
+    update(previous => saveVisitWorkout(previous, visit, { ...next, status: "draft" }));
   }
   function finishWorkout(next: Workout) {
-    const saved = { ...next, id: next.id === "preview" ? newId("workout") : next.id };
-    update(previous => ({ ...previous, draft: null, history: [saved, ...previous.history.filter(item => item.id !== saved.id)] }));
-    setFocused(false); setView("history"); toast.success("Trening jest w historii klienta.");
+    if (!visit || locked) return;
+    update(previous => saveVisitWorkout(previous, visit, next));
+    setEditingRecord(null); setFocused(false); toast.success("Wyniki treningu zapisane.");
   }
-  function repeat(previous: Workout, edit = false) {
-    if (data.draft) { toast.info("Masz rozpoczęty trening. Dokończ go lub usuń bieżący zapis."); setDetail(null); setView("entry"); return; }
-    update(current => ({ ...current, draft: edit ? { ...structuredClone(previous), status: "draft" } : repeatWorkout(previous, localDate(), author) }));
-    setDetail(null); setView("entry");
-  }
-  function editTemplate() {
-    setEditing(structuredClone(template ?? { id: newId("template"), name: workout.name, description: "", exercises: workout.exercises }));
-  }
-
-  const editor = <WorkoutEditor workout={workout} persistent={persistent} preview={!data.draft} onChange={changeWorkout} onFinish={finishWorkout}
-    onFocus={focused ? undefined : () => setFocused(true)} onDiscard={() => { update(previous => ({ ...previous, draft: null })); setFocused(false); }} />;
-  const toolbar = <div className={s.trainingToolbar}>
-    <div className={s.templateSelector}><label className="sr-only" htmlFor="coaching-template">Szablon treningu</label><select id="coaching-template" className={s.templateSelect} aria-label="Szablon treningu" value={data.draft?.templateId ?? selected} disabled={Boolean(data.draft)} onChange={event => setSelected(event.target.value)}>
-      {data.draft && !data.templates.some(item => item.id === data.draft?.templateId) ? <option value={data.draft.templateId}>{data.draft.name}</option> : null}
-      {data.templates.map(item => <option key={item.id} value={item.id}>{data.draft?.templateId === item.id ? data.draft.name : item.name}</option>)}
-    </select><button type="button" className={s.templatePencil} onClick={editTemplate} aria-label="Edytuj cały szablon treningu" title="Edytuj cały szablon treningu"><Pencil size={15} /></button></div>
-    <span className={s.templateDescription}>{template?.description}</span>
-    <div className={s.workoutDate}><NativeDateInput type="date" aria-label="Data treningu" value={workout.date} max={localDate()} onChange={event => changeWorkout({ ...workout, date: event.target.value })} className={s.input} /></div>
-    <select aria-label="Rodzaj treningu" className={s.modeSelect} value={workout.mode} onChange={event => changeWorkout({ ...workout, mode: event.target.value })}><option>Z trenerem</option><option>W małej grupie</option><option>Samodzielnie</option></select>
-  </div>;
+  function newPlan() { setLibraryEditingId(null); setEditingPlan(blankPlan(author)); }
+  function editPlan() { setLibraryEditingId(null); setEditingPlan(structuredClone(data.plan)); }
+  const editor = workout && visit ? <>
+    {readOnly ? <div className={s.recordBanner}><span>{locked ? "Ta wizyta lub udział klienta są odwołane. Zapis jest dostępny do wglądu." : "Wyniki zapisane. Wybierz „Edytuj zapis”, aby je uzupełnić lub poprawić."}</span>{!locked ? <Action onClick={() => setEditingRecord(key)}><Pencil size={13} />Edytuj zapis</Action> : null}</div> : null}
+    <fieldset disabled={readOnly} className={s.readOnly}><WorkoutEditor key={key} workout={workout} persistent={persistent} preview={!saved} onChange={changeWorkout} onFinish={finishWorkout} onFocus={focused ? undefined : () => setFocused(true)} onDiscard={() => { update(previous => { const next = { ...previous.visitWorkouts }; delete next[key]; return { ...previous, visitWorkouts: next }; }); setFocused(false); setEditingRecord(null); }} /></fieldset>
+  </> : null;
+  const toolbar = workout ? <div className={s.trainingToolbar}>
+    <div className={s.templateSelector}><select className={s.templateSelect} aria-label="Trening na tę wizytę" value={saved?.templateId ?? workout.templateId} disabled={Boolean(saved) || locked} onChange={event => setRoutineChoices(previous => ({ ...previous, [key]: event.target.value }))}>
+      {saved && !data.plan.routines.some(item => item.id === saved.templateId) ? <option value={saved.templateId}>{saved.name}</option> : null}{data.plan.routines.map(item => <option key={item.id} value={item.id}>{saved?.templateId === item.id ? saved.name : item.name}</option>)}
+    </select><button type="button" className={s.templatePencil} onClick={editPlan} aria-label="Edytuj cały plan klienta" title="Edytuj cały plan klienta"><Pencil size={15} /></button></div>
+    <span className={s.templateDescription}>{saved ? "Ćwiczenia przygotowane na tę wizytę" : `Z planu: ${data.plan.name}`}</span>
+    {saved && !readOnly ? <button type="button" className={s.textButton} onClick={() => setReplaceOpen(true)}>Zmień trening</button> : null}
+    {!saved && !locked ? <Action soft onClick={() => { if (visit) { update(previous => saveVisitWorkout(previous, visit, { ...workout, status: "prepared" })); toast.success("Trening na tę wizytę jest przygotowany."); } }}><Check size={13} />Przygotuj trening</Action> : <span className={`${s.tag} ${finished ? s.success : ""}`}>{stateLabel(saved)}</span>}
+  </div> : null;
 
   return <>
     <section className={s.trainingPanel}>
-      <header className={s.trainingHeader}><div className={s.trainingTitle}><span><Dumbbell size={15} /></span><h2>Treningi</h2></div><div className={s.trainingViews} aria-label="Widoki treningów">{([{ key: "entry", label: data.draft ? "Zapis · w trakcie" : "Zapis treningu" }, { key: "history", label: "Historia" }, { key: "progress", label: "Postępy" }] as const).map(item => <button key={item.key} type="button" aria-pressed={view === item.key} className={view === item.key ? s.trainingViewActive : ""} onClick={() => setView(item.key)}>{item.label}</button>)}</div><button type="button" className={s.textButton} onClick={() => setTemplatesOpen(true)}><Layers2 size={13} />Szablony</button></header>
+      <header className={s.trainingHeader}><div className={s.trainingTitle}><span><Dumbbell size={15} /></span><h2>Treningi</h2></div><div className={s.trainingViews} aria-label="Widoki treningów">{([{ key: "entry", label: "Zapis treningu" }, { key: "plan", label: "Plan klienta" }, { key: "history", label: "Historia" }, { key: "progress", label: "Postępy" }] as const).map(item => <button key={item.key} type="button" aria-pressed={view === item.key} className={view === item.key ? s.trainingViewActive : ""} onClick={() => setView(item.key)}>{item.label}</button>)}</div><button type="button" className={s.textButton} onClick={() => setLibraryOpen(true)}><Layers2 size={13} />Szablony planów</button></header>
       {view === "entry" ? <>
-        {toolbar}
-        <details className={s.trainingContext}><summary><ShieldCheck size={12} />Wskazówki przed treningiem<span>{data.info.important}</span></summary><div><p>{data.info.important}</p>{last?.nextNote ? <p><strong>Z ostatniego treningu: </strong>{last.nextNote}</p> : null}<button type="button" className={s.textButton} onClick={openInfo}>Informacje o kliencie<ChevronRight size={12} /></button></div></details>
-        {!focused ? editor : null}
+        {loading ? <EmptyState>Wczytujemy wizyty klienta…</EmptyState> : visitsError ? <div className={s.visitEmpty}><p>Nie udało się wczytać wizyt. Spróbuj ponownie, aby wybrać właściwy termin.</p><Action onClick={retryVisits}>Wczytaj ponownie</Action></div> : <>
+          <div className={s.visitContext}><CalendarDays size={18} /><div className={s.visitMain}><span className={s.infoLabel}>Wizyta · {clientName}</span>{fixedVisit ? <strong>{visitLabel(fixedVisit)}</strong> : <select className={s.visitSelect} aria-label="Wybierz wizytę klienta" value={visit?.sessionId ?? ""} onChange={event => chooseVisit(Number(event.target.value))}>
+            {!visit ? <option value="">{selectedVisit ? "Ta wizyta nie jest dostępna" : "Brak wizyt w grafiku"}</option> : null}{visits.map(item => <option key={item.sessionId} value={item.sessionId}>{visitLabel(item)} · {item.trainer}{visitReadOnly(item) ? " · odwołana / nieobecność" : ""}{data.visitWorkouts[visitKey(item)] ? ` · ${stateLabel(data.visitWorkouts[visitKey(item)])}` : ""}</option>)}
+          </select>}<span className={s.visitMeta}>{visit ? `${visit.trainer} · ${visit.location || "Lokalizacja niepodana"} · ${visit.mode}` : "Zapis ćwiczeń jest przypisany do konkretnej wizyty z grafiku."}</span></div></div>
+          {visit && workout ? <>{toolbar}<details className={s.trainingContext}><summary><ShieldCheck size={12} />Wskazówki przed treningiem<span>{data.info.important}</span></summary><div><p>{data.info.important}</p>{last?.nextNote ? <p><strong>Z ostatniego treningu: </strong>{last.nextNote}</p> : null}{openInfo ? <button type="button" className={s.textButton} onClick={openInfo}>Informacje o kliencie<ChevronRight size={12} /></button> : null}</div></details>{!focused ? editor : null}</> : <div className={s.visitEmpty}><p>{selectedVisit ? "Wybierz inną wizytę lub wróć do grafiku." : "Najpierw dodaj wizytę klienta w grafiku. W tym czasie możesz przygotować jego plan."}</p><Action onClick={() => setView("plan")}>Przejdź do planu klienta</Action></div>}
+        </>}
+        {!fixedVisit && outstanding.some(item => item.visit && visitKey(item.visit) !== key) ? <div className={s.outstanding}><span>Rozpoczęte zapisy</span>{outstanding.filter(item => item.visit && visitKey(item.visit) !== key).map(item => <button key={item.id} type="button" onClick={() => { if (item.visit) chooseVisit(item.visit.sessionId); }}>{item.visit ? visitLabel(item.visit) : item.date}<ChevronRight size={12} /></button>)}</div> : null}
       </> : null}
-      {view === "history" ? <div className={s.historyContent}>{history.length ? history.map(item => <button key={item.id} type="button" className={s.compactHistory} onClick={() => setDetail(item)}><span className={s.historyDate}>{formatDate(item.date, true)}</span><span className={s.historyInfo}><span className={s.historyName}>{item.name}</span><span className={s.historyMeta} style={{ display: "block" }}>{item.trainer} · {item.mode}</span></span><span className={`${s.tag} ${item.status === "partial" ? s.warning : s.success}`}>{workoutStats(item).done}/{workoutStats(item).total} serii</span><ChevronRight size={14} /></button>) : <EmptyState icon={<History size={22} />}>Zapisane treningi pojawią się w tym miejscu.</EmptyState>}</div> : null}
-      {view === "progress" ? <ProgressView history={history} /> : null}
+      {view === "plan" ? <div className={s.planContent}>
+        <div className={s.planHeading}><div><span className={s.infoLabel}>Aktywny plan klienta</span><h3>{data.plan.name}</h3><p className={s.muted}>{data.plan.goal}</p><span className={s.historyMeta}>{formatDate(data.plan.startsAt, true)}{data.plan.endsAt ? ` – ${formatDate(data.plan.endsAt, true)}` : " · bez daty końcowej"} · {data.plan.author}</span></div><Action primary onClick={editPlan}><Pencil size={14} />Edytuj cały plan</Action></div>
+        <div className={s.planRoutines}>{data.plan.routines.map(item => <button type="button" className={s.planRoutine} key={item.id} onClick={editPlan}><strong>{item.name}</strong><span>{countLabel(item.exercises.length, "ćwiczenie", "ćwiczenia", "ćwiczeń")} · {item.description}</span><p>{item.exercises.map(exercise => `${exercise.name} ${exercise.plannedSets}×${exercise.target}`).join(" · ")}</p><Pencil size={13} /></button>)}</div>
+        <div className={s.planActions}><Action onClick={newPlan}><Plus size={14} />Nowy pusty plan</Action><Action onClick={() => setLibraryOpen(true)}><Layers2 size={14} />Wybierz szablon</Action><Action onClick={() => setTemplateName(data.plan.name)}><Copy size={14} />Zapisz jako szablon</Action></div><p className={s.draftHint}>Treningi z tego planu możesz wybrać przy kolejnych wizytach. Wyniki uzupełniaj w zakładce „Zapis treningu”.</p>
+        {data.planHistory.length ? <details className={s.archivedPlans}><summary>Poprzednie plany · {data.planHistory.length}</summary>{data.planHistory.map(plan => <div key={plan.id} className={s.libraryItem}><div><strong>{plan.name}</strong><p className={s.historyMeta}>{formatDate(plan.startsAt, true)} · {countLabel(plan.routines.length, "trening", "treningi", "treningów")}</p></div><Action onClick={() => { setLibraryEditingId(null); setEditingPlan(clonePlan(plan, author)); }}>Użyj jako nowego planu</Action></div>)}</details> : null}
+      </div> : null}
+      {view === "history" ? <div className={s.historyContent}>{history.length ? history.map(item => {
+        const currentVisit = item.visit ? visits.find(visit => visit.sessionId === item.visit?.sessionId && visit.clientId === item.visit?.clientId) : undefined;
+        const visitRecord = currentVisit ?? item.visit;
+        return <button key={item.id} type="button" className={s.compactHistory} onClick={() => { if (currentVisit && (!fixedVisit || currentVisit.sessionId === fixedVisit.sessionId)) { chooseVisit(currentVisit.sessionId); } else setDetail(item); }}><span className={s.historyDate}>{visitRecord ? visitLabel(visitRecord) : formatDate(item.date, true)}</span><span className={s.historyInfo}><span className={s.historyName}>{item.name}</span><span className={s.historyMeta} style={{ display: "block" }}>{visitRecord?.trainer ?? item.trainer} · {visitRecord ? "Wizyta w grafiku" : "Przykładowy zapis poza grafikiem"}</span></span><span className={`${s.tag} ${item.status === "partial" ? s.warning : item.status === "completed" ? s.success : ""}`}>{item.status === "prepared" ? "Przygotowany" : `${workoutStats(item).done}/${workoutStats(item).total} serii`}</span><ChevronRight size={14} /></button>;
+      }) : <EmptyState icon={<History size={22} />}>Zapisane treningi pojawią się w tym miejscu.</EmptyState>}</div> : null}
+      {view === "progress" ? <ProgressView history={history.filter(item => item.status === "completed" || item.status === "partial")} /> : null}
     </section>
-    {view === "entry" ? <p className={s.draftHint}>{data.draft ? "Rozpoczęty zapis pozostaje przy kliencie. Możesz przejść do innych sekcji i wrócić później." : "Wpisuj dzisiejsze wyniki w puste pola. Poprzednie wyniki są podpowiedzią."}</p> : null}
-    {editing ? <TemplateEditor template={editing} onClose={() => setEditing(null)} onSave={next => { update(previous => ({ ...previous, templates: previous.templates.some(item => item.id === next.id) ? previous.templates.map(item => item.id === next.id ? next : item) : [...previous.templates, next] })); setSelected(next.id); setEditing(null); toast.success("Szablon treningu zapisany."); }} /> : null}
-    {templatesOpen ? <Dialog title="Szablony treningowe" description="Wybierz szablon, edytuj go lub przygotuj kolejny wariant." onClose={() => setTemplatesOpen(false)} footer={<Action primary onClick={() => { setTemplatesOpen(false); setEditing({ id: newId("template"), name: "Nowy trening", description: "", exercises: [] }); }}><Plus size={14} />Nowy szablon</Action>}><div className={s.stack}>{data.templates.map(item => <div key={item.id} className={s.libraryItem}><div><div className={s.historyName}>{item.name}</div><p className={s.historyMeta}>{item.exercises.length} ćwiczeń · {item.description}</p></div><div className={s.actions}><button type="button" className={s.iconButton} aria-label={`Edytuj szablon: ${item.name}`} onClick={() => { setTemplatesOpen(false); setEditing(structuredClone(item)); }}><Pencil size={14} /></button><button type="button" className={s.iconButton} aria-label={`Kopiuj szablon: ${item.name}`} onClick={() => { setTemplatesOpen(false); setEditing({ ...structuredClone(item), id: newId("template"), name: `${item.name} · kopia` }); }}><Copy size={14} /></button></div></div>)}</div></Dialog> : null}
-    {detail ? <WorkoutDetails workout={detail} onClose={() => setDetail(null)} onEdit={() => repeat(detail, true)} onRepeat={() => repeat(detail)} /> : null}
-    {focused ? <ModalOverlay onClose={() => setFocused(false)}><section className={`${s.modal} ${s.focusDialog}`}><div className={s.focusHeader}><ModalHeader title={clientName} eyebrow="Zapis treningu" onClose={() => setFocused(false)} /></div><div className={s.workspace}>{toolbar}{editor}</div></section></ModalOverlay> : null}
+    {view === "entry" && visit ? <p className={s.draftHint}>Serie zapisują się podczas wpisywania. Po treningu wybierz „Zapisz trening”, aby potwierdzić wyniki.</p> : null}
+    {editingPlan ? <ClientPlanEditor key={editingPlan.id} plan={editingPlan} isTemplate={Boolean(libraryEditingId)} title={libraryEditingId ? "Edytuj szablon planu" : "Edytuj plan klienta"} onClose={() => { setEditingPlan(null); setLibraryEditingId(null); }} onSave={next => {
+      if (libraryEditingId) library.save({ id: libraryEditingId, name: next.name, description: next.goal, routines: structuredClone(next.routines) });
+      else update(previous => ({ ...previous, plan: { ...next, author }, planHistory: next.id !== previous.plan.id ? [previous.plan, ...previous.planHistory] : previous.planHistory }));
+      setEditingPlan(null); setLibraryEditingId(null); toast.success(libraryEditingId ? "Szablon planu zapisany." : "Plan klienta zapisany.");
+    }} /> : null}
+    {libraryOpen ? <Dialog wide title="Szablony planów" description="Szablony zawierają gotowe treningi z ćwiczeniami, seriami i obciążeniami. Wybierz szablon, a następnie dostosuj plan do potrzeb klienta." onClose={() => setLibraryOpen(false)} footer={<Action primary onClick={() => { setLibraryOpen(false); newPlan(); }}><Plus size={14} />Zacznij od pustego planu</Action>}><div className={s.stack}>{library.items.map(item => <div key={item.id} className={s.libraryItem}><div><div className={s.historyName}>{item.name}</div><p className={s.historyMeta}>{countLabel(item.routines.length, "trening", "treningi", "treningów")} · {item.description}</p></div><div className={s.actions}><button type="button" className={s.iconButton} aria-label={`Edytuj szablon: ${item.name}`} onClick={() => { setLibraryOpen(false); setLibraryEditingId(item.id); setEditingPlan(clonePlan({ name: item.name, goal: item.description, routines: item.routines }, author)); }}><Pencil size={14} /></button><Action primary onClick={() => { setLibraryOpen(false); setLibraryEditingId(null); setEditingPlan(clonePlan({ name: item.name, goal: item.description, routines: item.routines }, author)); }}>Przygotuj plan</Action></div></div>)}</div></Dialog> : null}
+    {templateName !== null ? <Dialog title="Zapisz plan jako szablon" description="Szablon obejmuje treningi, ćwiczenia oraz zaplanowane serie i obciążenia. Możesz go wykorzystać przy przygotowywaniu kolejnych planów." onClose={() => setTemplateName(null)} footer={<><Action onClick={() => setTemplateName(null)}>Anuluj</Action><Action primary disabled={!templateName.trim()} onClick={() => { library.save({ id: newId("library"), name: templateName.trim(), description: data.plan.goal, routines: clonePlan(data.plan, author).routines }); setTemplateName(null); toast.success("Szablon planu zapisany."); }}>Zapisz szablon</Action></>}><Field label="Nazwa szablonu"><input className={s.input} aria-label="Nazwa szablonu planu" value={templateName} onChange={event => setTemplateName(event.target.value)} /></Field></Dialog> : null}
+    {detail ? <WorkoutDetails workout={detail} onClose={() => setDetail(null)} onEdit={detail.visit && visits.some(visit => visit.sessionId === detail.visit?.sessionId) && !fixedVisit ? () => { if (detail.visit) chooseVisit(detail.visit.sessionId); setDetail(null); } : undefined} onRepeat={() => { const plan = clonePlan({ name: `Plan na bazie: ${detail.name}`, goal: "", routines: [{ id: newId("routine"), name: detail.name, description: "", exercises: detail.exercises }] }, author); setDetail(null); setLibraryEditingId(null); setEditingPlan(plan); }} /> : null}
+    {replaceOpen && workout && visit ? <Dialog title="Zmień trening dla tej wizyty" description="Zastąpisz ćwiczenia i usuniesz dotychczasowe wyniki tylko z tej wizyty. Plan klienta pozostanie bez zmian." onClose={() => { setReplaceOpen(false); setReplacement(null); }} footer={<><Action onClick={() => { setReplaceOpen(false); setReplacement(null); }}>Zachowaj zapis</Action><Action danger disabled={!replacement} onClick={() => { if (!replacement) return; update(previous => { const clean = { ...previous, visitWorkouts: { ...previous.visitWorkouts } }; delete clean.visitWorkouts[key]; return saveVisitWorkout(clean, visit, { ...workoutForVisit(clean, visit, replacement), status: "prepared" }); }); setReplaceOpen(false); setReplacement(null); }}>Zmień trening tej wizyty</Action></>}><select className={s.select} aria-label="Nowy zestaw na wizytę" value={replacement?.id ?? ""} onChange={event => setReplacement(data.plan.routines.find(item => item.id === event.target.value) ?? null)}><option value="">Wybierz trening z planu klienta</option>{data.plan.routines.map(item => <option key={item.id} value={item.id}>{item.name}</option>)}</select></Dialog> : null}
+    {focused && workout ? <Dialog wide title={clientName} description={visit ? `Zapis wizyty · ${visitLabel(visit)}` : ""} onClose={() => setFocused(false)}>{toolbar}{editor}</Dialog> : null}
   </>;
-}
-
-function TemplateEditor({ template, onClose, onSave }: { template: WorkoutTemplate; onClose: () => void; onSave: (template: WorkoutTemplate) => void }) {
-  const [draft, setDraft] = useState(template);
-  const [picker, setPicker] = useState<string | null>(null);
-  const [expanded, setExpanded] = useState<string | null>(null);
-  function change(id: string, patch: Partial<CoachingExercise>) { setDraft({ ...draft, exercises: draft.exercises.map(item => item.id === id ? { ...item, ...patch } : item) }); }
-  function move(index: number, offset: number) { const exercises = [...draft.exercises]; [exercises[index], exercises[index + offset]] = [exercises[index + offset], exercises[index]]; setDraft({ ...draft, exercises }); }
-  return <><Dialog wide title="Edytuj cały szablon treningu" description="Ustal kolejność, serie, powtórzenia i obciążenia. Zmiany będą użyte w kolejnych treningach." onClose={onClose} footer={<><Action onClick={onClose}>Anuluj</Action><Action primary disabled={!draft.name.trim() || !draft.exercises.length || draft.exercises.some(item => !item.target.trim())} onClick={() => onSave({ ...draft, name: draft.name.trim() })}><Check size={14} />Zapisz szablon</Action></>}><div className={s.templateFormHeader}><Field label="Nazwa szablonu"><input className={s.input} aria-label="Nazwa szablonu" value={draft.name} onChange={event => setDraft({ ...draft, name: event.target.value })} /></Field><Field label="Cel / opis"><input className={s.input} aria-label="Opis szablonu" value={draft.description} onChange={event => setDraft({ ...draft, description: event.target.value })} /></Field></div><div className={s.templateEditScroll}><div className={s.templateEditTable}><div className={s.templateEditHead}><span>Ćwiczenie</span><span>Serie</span><span>Cel / seria</span><span>Obciążenie</span><span>Przerwa · s</span><span /></div>{draft.exercises.map((exercise, index) => <FragmentRow key={exercise.id}>
-      <div className={s.templateEditRow}><div><div className={s.templateExerciseName}>{exercise.name}</div><button type="button" className={s.templateDetailsButton} onClick={() => setExpanded(expanded === exercise.id ? null : exercise.id)}>{exercise.section} · {unit(exercise.kind)}<Pencil size={10} /></button></div><input className={s.input} aria-label={`Serie: ${exercise.name}`} type="number" min="1" max="12" value={exercise.plannedSets} onFocus={event => event.currentTarget.select()} onChange={event => { const count = Number(event.target.value); if (Number.isInteger(count) && count >= 1 && count <= 12) change(exercise.id, { plannedSets: count, sets: Array.from({ length: count }, (_, i) => exercise.sets[i] ?? { id: newId("set"), value: "", load: "", done: false }) }); }} /><input className={s.input} aria-label={`Cel: ${exercise.name}`} value={exercise.target} onChange={event => change(exercise.id, { target: event.target.value })} /><input className={s.input} aria-label={`Obciążenie w szablonie: ${exercise.name}`} value={exercise.loadTarget} placeholder="—" onChange={event => change(exercise.id, { loadTarget: event.target.value })} /><input className={s.input} aria-label={`Przerwa: ${exercise.name}`} inputMode="numeric" value={exercise.rest} onChange={event => change(exercise.id, { rest: event.target.value })} /><div className={s.templateRowTools}><button type="button" className={s.iconButton} disabled={!index} aria-label={`Wyżej: ${exercise.name}`} onClick={() => move(index, -1)}><ArrowUp size={12} /></button><button type="button" className={s.iconButton} disabled={index === draft.exercises.length - 1} aria-label={`Niżej: ${exercise.name}`} onClick={() => move(index, 1)}><ArrowDown size={12} /></button><button type="button" className={s.iconButton} aria-label={`Zamień w szablonie: ${exercise.name}`} onClick={() => setPicker(exercise.id)}><Repeat2 size={12} /></button><button type="button" className={s.iconButton} aria-label={`Usuń z szablonu: ${exercise.name}`} onClick={() => setDraft({ ...draft, exercises: draft.exercises.filter(item => item.id !== exercise.id) })}><Trash2 size={12} /></button></div></div>
-      {expanded === exercise.id ? <div className={s.templateAdvanced}><Field label="Część treningu / superseria"><input className={s.input} aria-label={`Część treningu: ${exercise.name}`} value={exercise.section} placeholder="np. Główne lub Superseria A" onChange={event => change(exercise.id, { section: event.target.value })} /></Field><Field label="Sposób zapisu"><select className={s.select} aria-label={`Sposób zapisu: ${exercise.name}`} value={exercise.kind} onChange={event => change(exercise.id, { kind: event.target.value as CoachingExercise["kind"] })}><option value="reps">Powtórzenia</option><option value="time">Czas · sekundy</option><option value="distance">Dystans · metry</option></select></Field><Field label="Jednostka obciążenia"><select className={s.select} aria-label={`Jednostka obciążenia: ${exercise.name}`} value={exercise.loadUnit} onChange={event => change(exercise.id, { loadUnit: event.target.value })}><option value="kg">kg · łącznie</option><option value="kg / szt.">kg · jedna hantla</option><option value="guma">Guma / opór</option><option value="ustawienie">Ustawienie sprzętu</option><option value="">Bez obciążenia</option></select></Field><Field label="Tempo / wskazówki"><input className={s.input} aria-label={`Tempo: ${exercise.name}`} value={exercise.tempo} placeholder="np. 3 s opuszczania" onChange={event => change(exercise.id, { tempo: event.target.value })} /></Field></div> : null}
-    </FragmentRow>)}</div></div><button type="button" className={s.textButton} style={{ marginTop: 16 }} onClick={() => setPicker("add")}><Plus size={14} />Dodaj ćwiczenie do szablonu</button></Dialog>{picker ? <ExercisePicker title={picker === "add" ? "Dodaj ćwiczenie do szablonu" : "Zamień ćwiczenie w szablonie"} onClose={() => setPicker(null)} onChoose={exercise => { setDraft({ ...draft, exercises: picker === "add" ? [...draft.exercises, exercise] : draft.exercises.map(item => item.id === picker ? exercise : item) }); setPicker(null); }} /> : null}</>;
-}
-
-function FragmentRow({ children }: { children: React.ReactNode }) { return <>{children}</>; }
-
-function WorkoutDetails({ workout, onClose, onEdit, onRepeat }: { workout: Workout; onClose: () => void; onEdit: () => void; onRepeat: () => void }) {
-  return <Dialog wide title={workout.name} description={`${formatDate(workout.date)} · ${workout.trainer} · ${workout.mode}`} onClose={onClose} footer={<><Action onClick={onEdit}><Pencil size={14} />Edytuj zapis</Action><Action primary onClick={onRepeat}><Copy size={14} />Powtórz trening</Action></>}><div className={s.tableScroll}><table className={s.table}><thead><tr><th>Ćwiczenie</th><th>Założenia</th><th>Wykonane serie</th><th>Uwagi</th></tr></thead><tbody>{workout.exercises.map(exercise => <tr key={exercise.id}><td>{exercise.name}</td><td className={s.cellMuted}>{exercise.plannedSets} × {exercise.target} {unit(exercise.kind)}</td><td>{exercise.skipped ? "Pominięto" : exercise.sets.map(set => set.value ? `${set.value} ${unit(exercise.kind)}${set.load ? ` × ${set.load} ${exercise.loadUnit}` : ""}${set.done ? "" : " (niepotwierdzona)"}` : "—").join(" / ")}</td><td className={s.cellMuted}>{exercise.note || "—"}</td></tr>)}</tbody></table></div>{workout.note ? <div style={{ marginTop: 18 }}><div className={s.infoLabel}>Podsumowanie</div><p className={s.body}>{workout.note}</p></div> : null}{workout.nextNote ? <div className={s.notice} style={{ marginTop: 15 }}><Info size={14} />{workout.nextNote}</div> : null}</Dialog>;
-}
-
-function ProgressView({ history }: { history: Workout[] }) {
-  const choices = [...new Map(history.flatMap(workout => workout.exercises).map(exercise => [`${exercise.name}|${exercise.kind}|${exercise.loadUnit}`, exercise])).entries()];
-  const [selected, setSelected] = useState(choices[0]?.[0] ?? "");
-  const exercise = choices.find(([key]) => key === selected)?.[1];
-  const records = [...history].reverse().flatMap(workout => workout.exercises.filter(item => `${item.name}|${item.kind}|${item.loadUnit}` === selected && !item.skipped).map(item => ({ date: workout.date, exercise: item })));
-  const weight = exercise?.loadUnit.startsWith("kg");
-  const points = records.flatMap(record => { const values = record.exercise.sets.filter(set => set.done).map(set => numeric(weight ? set.load : set.value)).filter((value): value is number => value !== null); return values.length ? [{ label: formatDate(record.date, true), value: Math.max(...values) }] : []; });
-  return <div className={s.progressContent}><div className={s.progressControls}><div><h3>{weight ? "Największe potwierdzone obciążenie" : "Najwyższy potwierdzony wynik serii"}</h3><p className={s.muted}>Ten sam wariant ćwiczenia i sposób liczenia obciążenia.</p></div><select className={s.select} aria-label="Ćwiczenie do porównania" value={selected} onChange={event => setSelected(event.target.value)}>{choices.map(([key, item]) => <option key={key} value={key}>{item.name}{item.loadUnit ? ` · ${item.loadUnit}` : ""}</option>)}</select></div><LineChart points={points} label={exercise?.name ?? "Postępy"} suffix={` ${weight ? exercise?.loadUnit : unit(exercise?.kind ?? "reps")}`} /><div className={s.tableScroll}><table className={s.table}><thead><tr><th>Data</th><th>Kolejne serie</th><th>Uwagi</th></tr></thead><tbody>{records.map((record, index) => <tr key={`${record.date}-${index}`}><td>{formatDate(record.date, true)}</td><td>{record.exercise.sets.filter(set => set.done).map(set => `${set.value} ${unit(record.exercise.kind)}${set.load ? ` × ${set.load} ${record.exercise.loadUnit}` : ""}`).join(" / ") || "Brak potwierdzonych serii"}</td><td className={s.cellMuted}>{record.exercise.note || "—"}</td></tr>)}</tbody></table></div></div>;
 }

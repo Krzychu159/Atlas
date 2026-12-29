@@ -10,10 +10,17 @@ export type CoachingExercise = {
   quickValue?: string; quickLoad?: string;
 };
 export type WorkoutTemplate = { id: string; name: string; description: string; exercises: CoachingExercise[] };
+export type CoachingVisit = {
+  sessionId: number; clientId: number; clientName: string; startAt: string; endAt: string;
+  trainer: string; location: string; status: string; mode: string; attendanceStatus?: string | null;
+};
+export type ClientPlan = { id: string; name: string; goal: string; startsAt: string; endsAt: string; routines: WorkoutTemplate[]; author: string };
+export type PlanTemplate = { id: string; name: string; description: string; routines: WorkoutTemplate[] };
 export type Workout = {
   id: string; templateId: string; name: string; date: string; trainer: string;
-  mode: string; status: "draft" | "completed" | "partial"; exercises: CoachingExercise[];
+  mode: string; status: "draft" | "prepared" | "completed" | "partial"; exercises: CoachingExercise[];
   note: string; nextNote: string;
+  visit?: CoachingVisit; planId?: string;
 };
 export const measurementFields = [
   { key: "weight", label: "Masa ciała", unit: "kg" },
@@ -40,7 +47,8 @@ export type CoachingInfo = {
   updatedAt: string; author: string; assessments: MovementAssessment[];
 };
 export type CoachingData = {
-  version: 1; templates: WorkoutTemplate[]; draft: Workout | null; history: Workout[];
+  version: 2; templates: WorkoutTemplate[]; draft: Workout | null; history: Workout[];
+  plan: ClientPlan; planHistory: ClientPlan[]; visitWorkouts: Record<string, Workout>;
   measurements: Measurement[]; wellbeing: Wellbeing[]; info: CoachingInfo;
 };
 
@@ -161,7 +169,9 @@ export function createDemoData(profile = "strength", base = new Date()): Coachin
     values: { weight: ["64,2", "64,5", "65,1", "65,4"][index], waist: ["72", "72,5", "73", "73,5"][index], abdomen: "81", chest: "88", hip: "96", thighL: "54", thighR: "54,5", armL: "27", armR: "27,5", calfL: "35", calfR: "35", forearmL: "23", forearmR: "23" },
   }));
   return {
-    version: 1, templates, draft: null, history, measurements,
+    version: 2, templates, draft: null, history, measurements,
+    plan: { id: "plan-initial", name: "Siła i regularność · blok 1", goal: "Dwa treningi w tygodniu. Stopniowo zwiększamy obciążenia.", startsAt: dateBefore(14, base), endsAt: dateBefore(-28, base), routines: structuredClone(templates.slice(0, 2)), author: "Marta Zielińska · przykład" },
+    planHistory: [], visitWorkouts: {},
     wellbeing: [0, 1, 2].map(index => ({ id: `wellbeing-${index}`, date: dateBefore(index * 7 + 1, base), sleep: [4, 3, 4][index], energy: [4, 3, 3][index], recovery: 4, stress: [2, 4, 2][index], pain: "0", area: "", note: index === 0 ? "Więcej snu w tym tygodniu. Gotowość do kolejnego treningu." : "", author: "Marta Zielińska" })),
     info: {
       goal: profile === "conditioning" ? "Przygotowanie do biegu z przeszkodami" : profile === "mobility" ? "Powrót do regularnego ruchu" : "Więcej siły i pewności w ruchu",
@@ -181,14 +191,62 @@ export function createDemoData(profile = "strength", base = new Date()): Coachin
   };
 }
 
+export function visitKey(visit: Pick<CoachingVisit, "sessionId" | "clientId">) { return `${visit.sessionId}:${visit.clientId}`; }
+export function visitLabel(visit: CoachingVisit) {
+  const start = new Date(visit.startAt), end = new Date(visit.endAt);
+  const time = (date: Date) => date.toLocaleTimeString("pl-PL", { hour: "2-digit", minute: "2-digit" });
+  return `${formatDate(localDate(start), true)} · ${time(start)}–${time(end)}`;
+}
+export function visitReadOnly(visit: CoachingVisit) {
+  return /cancel|anul|no.?show|nieobec|absent|excused/i.test(`${visit.status} ${visit.attendanceStatus ?? ""}`);
+}
+export function defaultVisit(visits: CoachingVisit[], now = new Date()) {
+  const available = visits.filter(visit => !visitReadOnly(visit)).sort((a, b) => Date.parse(a.startAt) - Date.parse(b.startAt));
+  return available.find(visit => Date.parse(visit.endAt) >= now.getTime()) ?? available.at(-1) ?? visits[0];
+}
+export function allWorkouts(data: CoachingData) {
+  return [...Object.values(data.visitWorkouts), ...data.history, ...(data.draft ? [data.draft] : [])].sort((a, b) => Date.parse(b.visit?.startAt ?? `${b.date}T00:00:00`) - Date.parse(a.visit?.startAt ?? `${a.date}T00:00:00`));
+}
+export function suggestedRoutine(data: CoachingData, visit: CoachingVisit) {
+  const completed = Object.values(data.visitWorkouts).filter(item => item.visit && Date.parse(item.visit.startAt) < Date.parse(visit.startAt) && (item.status === "completed" || item.status === "partial"));
+  return data.plan.routines[completed.length % data.plan.routines.length] ?? data.plan.routines[0];
+}
+export function workoutForVisit(data: CoachingData, visit: CoachingVisit, template?: WorkoutTemplate): Workout {
+  const saved = data.visitWorkouts[visitKey(visit)];
+  if (saved) return { ...saved, visit, date: localDate(new Date(visit.startAt)), trainer: visit.trainer, mode: visit.mode };
+  const routine = template ?? suggestedRoutine(data, visit) ?? { id: "custom", name: "Trening indywidualny", description: "", exercises: [] };
+  const workout = startWorkout(routine, localDate(new Date(visit.startAt)), visit.trainer, visit.mode);
+  const history = allWorkouts(data).filter(item => Date.parse(item.visit?.startAt ?? `${item.date}T00:00:00`) < Date.parse(visit.startAt));
+  const key = visitKey(visit);
+  return { ...workout, id: `visit-${key}`, visit, planId: data.plan.id, exercises: workout.exercises.map((exercise, index) => {
+    const previous = history.flatMap(item => item.exercises).find(item => !item.skipped && item.name === exercise.name && item.kind === exercise.kind && item.loadUnit === exercise.loadUnit && item.sets.some(set => set.done));
+    return { ...exercise, id: `${key}-e-${index}`, previous: previous?.sets.filter(set => set.done).map(set => ({ value: set.value, load: set.load })) ?? [], sets: exercise.sets.map((set, i) => ({ ...set, id: `${key}-e-${index}-s-${i}` })) };
+  }) };
+}
+export function saveVisitWorkout(data: CoachingData, visit: CoachingVisit, workout: Workout): CoachingData {
+  if (workout.visit && visitKey(workout.visit) !== visitKey(visit)) throw new Error("Workout belongs to another visit or client");
+  return { ...data, visitWorkouts: { ...data.visitWorkouts, [visitKey(visit)]: { ...structuredClone(workout), visit: structuredClone(visit), date: localDate(new Date(visit.startAt)), trainer: visit.trainer, mode: visit.mode } } };
+}
+export function clonePlan(plan: Pick<ClientPlan, "name" | "goal" | "routines">, author: string): ClientPlan {
+  return { id: newId("plan"), name: plan.name, goal: plan.goal, startsAt: localDate(), endsAt: "", author,
+    routines: plan.routines.map(routine => ({ ...structuredClone(routine), id: newId("routine"), exercises: routine.exercises.map(exercise => ({ ...structuredClone(exercise), id: newId("exercise"), previous: [], note: "", skipped: false, sets: Array.from({ length: exercise.plannedSets }, () => ({ id: newId("set"), value: "", load: "", done: false })) })) })) };
+}
+
 export function parseDemoData(raw: string | null): CoachingData | null {
   if (!raw) return null;
   try {
     const value = JSON.parse(raw) as CoachingData;
     const validDate = (date: string) => typeof date === "string" && /^\d{4}-\d{2}-\d{2}$/.test(date) && !Number.isNaN(new Date(`${date}T12:00:00`).getTime());
-    const validExercise = (item: CoachingExercise) => item && typeof item.id === "string" && typeof item.name === "string" && typeof item.loadUnit === "string" && Number.isInteger(item.plannedSets) && item.plannedSets >= 1 && item.plannedSets <= 12 && ["reps", "time", "distance"].includes(item.kind) && Array.isArray(item.previous) && item.previous.every(set => set && typeof set.value === "string" && typeof set.load === "string") && Array.isArray(item.sets) && item.sets.length > 0 && item.sets.every(set => set && typeof set.value === "string" && typeof set.load === "string" && typeof set.done === "boolean");
-    const validWorkout = (workout: Workout) => workout && typeof workout.date === "string" && typeof workout.name === "string" && Array.isArray(workout.exercises) && workout.exercises.every(validExercise);
-    if (value.version !== 1 || !Array.isArray(value.templates) || !value.templates.every(item => item && typeof item.name === "string" && Array.isArray(item.exercises) && item.exercises.every(validExercise)) || !Array.isArray(value.history) || !value.history.every(workout => validWorkout(workout) && validDate(workout.date)) || (value.draft !== null && !validWorkout(value.draft)) || !Array.isArray(value.measurements) || !value.measurements.every(item => item && validDate(item.date) && item.values && typeof item.values === "object" && Object.values(item.values).every(entry => typeof entry === "string")) || !Array.isArray(value.wellbeing) || !value.wellbeing.every(item => item && validDate(item.date)) || !value.info || typeof value.info.goal !== "string" || !validDate(value.info.updatedAt) || !Array.isArray(value.info.assessments) || !value.info.assessments.every(item => item && typeof item.name === "string" && validDate(item.date))) return null;
-    return value;
+    const validExercise = (item: CoachingExercise) => item && [item.id, item.name, item.section, item.target, item.loadTarget, item.loadUnit, item.note, item.instructions, item.rest, item.tempo].every(field => typeof field === "string") && Number.isInteger(item.plannedSets) && item.plannedSets >= 1 && item.plannedSets <= 12 && ["reps", "time", "distance"].includes(item.kind) && Array.isArray(item.previous) && item.previous.every(set => set && typeof set.value === "string" && typeof set.load === "string") && Array.isArray(item.sets) && item.sets.length > 0 && item.sets.length <= 12 && item.sets.every(set => set && typeof set.id === "string" && typeof set.value === "string" && typeof set.load === "string" && typeof set.done === "boolean");
+    const validTemplate = (item: WorkoutTemplate) => item && [item.id, item.name, item.description].every(field => typeof field === "string") && Array.isArray(item.exercises) && item.exercises.every(validExercise);
+    const validPlan = (plan: ClientPlan) => plan && [plan.id, plan.name, plan.goal, plan.author].every(field => typeof field === "string") && validDate(plan.startsAt) && (plan.endsAt === "" || validDate(plan.endsAt)) && Array.isArray(plan.routines) && plan.routines.length > 0 && plan.routines.every(validTemplate);
+    const validWorkout = (workout: Workout) => workout && [workout.id, workout.templateId, workout.name, workout.note, workout.nextNote, workout.trainer, workout.mode].every(field => typeof field === "string") && validDate(workout.date) && ["draft", "prepared", "partial", "completed"].includes(workout.status) && Array.isArray(workout.exercises) && workout.exercises.every(validExercise);
+    if (![1, 2].includes(value.version) || !Array.isArray(value.templates) || !value.templates.every(item => item && typeof item.name === "string" && Array.isArray(item.exercises) && item.exercises.every(validExercise)) || !Array.isArray(value.history) || !value.history.every(workout => validWorkout(workout) && validDate(workout.date)) || (value.draft !== null && !validWorkout(value.draft)) || !Array.isArray(value.measurements) || !value.measurements.every(item => item && validDate(item.date) && item.values && typeof item.values === "object" && Object.values(item.values).every(entry => typeof entry === "string")) || !Array.isArray(value.wellbeing) || !value.wellbeing.every(item => item && validDate(item.date)) || !value.info || typeof value.info.goal !== "string" || !validDate(value.info.updatedAt) || !Array.isArray(value.info.assessments) || !value.info.assessments.every(item => item && typeof item.name === "string" && validDate(item.date))) return null;
+    if (!value.plan) value.plan = { id: "plan-migrated", name: "Plan klienta", goal: value.info.goal, startsAt: localDate(), endsAt: "", author: "Trener · demo", routines: structuredClone(value.templates) };
+    if (!validPlan(value.plan) || !value.templates.every(validTemplate)) return null;
+    value.planHistory ??= [];
+    value.visitWorkouts ??= {};
+    if (!Array.isArray(value.planHistory) || !value.planHistory.every(validPlan) || typeof value.visitWorkouts !== "object" || !value.visitWorkouts || Array.isArray(value.visitWorkouts) || !Object.entries(value.visitWorkouts).every(([key, workout]) => validWorkout(workout) && workout.visit && key === visitKey(workout.visit) && Number.isInteger(workout.visit.clientId) && Number.isInteger(workout.visit.sessionId) && [workout.visit.clientName, workout.visit.trainer, workout.visit.location, workout.visit.status, workout.visit.mode].every(field => typeof field === "string") && Number.isFinite(Date.parse(workout.visit.startAt)) && Number.isFinite(Date.parse(workout.visit.endAt)))) return null;
+    return { ...value, version: 2 };
   } catch { return null; }
 }
