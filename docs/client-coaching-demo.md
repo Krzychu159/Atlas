@@ -2,6 +2,8 @@
 
 Branch: `demo/client-coaching-workspace`. Zapis ćwiczeń, plany, pomiary i informacje są przykładowe i pozostają w przeglądarce. Terminy i uczestnicy są odczytywani z istniejącego grafiku. Demo nie zapisuje obecności, rozliczeń ani zmian terminów.
 
+Dokument do przeglądu przez biznes i backend: [wymagania, model danych, operacje i uprawnienia](client-coaching-backend-requirements.md). To proponowany zakres integracji; opisane tam nowe operacje nie są jeszcze podłączone do dema.
+
 ## Wejścia
 
 - Profil klienta ownera i trenera → **Treningi** → **Zapis treningu**. Bez wskazanego terminu wybierana jest trwająca lub najbliższa przyszła wizyta; gdy brak kolejnych — ostatnia dostępna. Można wybrać inny termin. Zakres listy to ostatnie i kolejne 180 dni; bezpośrednio wskazana wizyta jest pobierana także poza tym zakresem.
