@@ -30,6 +30,7 @@ export function OwnerAvailabilityView({
   anchorDate,
   locationId,
   initialTrainerId,
+  availableTrainerIds,
   locations,
   revision,
   selfTrainerId,
@@ -43,6 +44,7 @@ export function OwnerAvailabilityView({
   locationId: number | null;
   /** The trainer picked in the sessions filter, shown first when switching to availability. */
   initialTrainerId: number | null;
+  availableTrainerIds?: number[];
   locations: Location[];
   revision: number;
   /** The owner's own trainer profile, when the owner also trains. */
@@ -85,7 +87,7 @@ export function OwnerAvailabilityView({
   const loadRequests = useCallback((signal: AbortSignal) => getAvailabilityChangeRequests({ status: "Pending" }, signal), []);
   const requests = useOwnerRead("availability-requests", loadRequests, "Nie udało się pobrać próśb o zmianę.", `${revision}:${localRevision}`);
 
-  const allTrainers = useMemo(() => schedule.data?.trainers ?? [], [schedule.data]);
+  const allTrainers = useMemo(() => (schedule.data?.trainers ?? []).filter(trainer => !availableTrainerIds || availableTrainerIds.includes(trainer.trainerId)), [schedule.data, availableTrainerIds]);
   const shownIds = useMemo(() => selectedIds.filter((id) => allTrainers.some((trainer) => trainer.trainerId === id)), [allTrainers, selectedIds]);
   const visibleTrainers = useMemo(
     () => (shownIds.length ? allTrainers.filter((trainer) => shownIds.includes(trainer.trainerId)) : allTrainers),

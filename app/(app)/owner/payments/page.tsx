@@ -188,7 +188,7 @@ function OwnerPaymentsPageContent({
   const trainerOptions = useMemo<TrainerFilterOption[] | undefined>(() => {
     if (!owner) return undefined;
     return (trainers.data ?? [])
-      .filter((trainer) => Number.isInteger(trainer.id) && trainer.id > 0)
+      .filter((trainer) => trainer.status !== "Inactive" && Number.isInteger(trainer.id) && trainer.id > 0)
       .map((trainer) => ({ value: String(trainer.id), label: trainer.fullName?.trim() || `${trainer.firstName ?? ""} ${trainer.lastName ?? ""}`.trim() || `Trener #${trainer.id}` }))
       .sort((first, second) => first.label.localeCompare(second.label, "pl"));
   }, [owner, trainers.data]);

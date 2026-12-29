@@ -54,7 +54,7 @@ test("Owner receipt filter offers three choices, counts as active and clears wit
 });
 
 function paymentsFixture(search = "", response = query => ({ items: [{ id: query.page, amount: 1 }], page: query.page, pageSize: 25, totalCount: 48, totalPages: 2, totals }), actions = {}) {
-  const h = hooks(), queries = [], urls = [], state = { response, locationId: 2 };
+  const h = hooks(), queries = [], urls = [], state = { response, locationId: 2, trainers: [] };
   const reader = load("app/(app)/owner/components/use-owner-read.ts", { react: h.react, "@/app/lib/backend": { getErrorMessage: (_, fallback) => fallback } }, { setTimeout: h.window.setTimeout, clearTimeout: h.window.clearTimeout });
   const urlState = load("app/(app)/owner/components/list-url-state.ts");
   const Page = load("app/(app)/owner/payments/page.tsx", {
@@ -71,7 +71,7 @@ function paymentsFixture(search = "", response = query => ({ items: [{ id: query
     "../components/use-owner-read": reader,
     "../components/list-url-state": { ...urlState, useListUrlSync: params => urls.push(params), useListScrollRestoration() {} },
     "@/app/lib/owner/billing": { ...load("app/lib/owner/billing.ts"), getOwnerPayments: async query => { queries.push(query); return state.response(query); }, confirmClientPayment: actions.confirm, issuePaymentReceipt: actions.issue },
-    "@/app/lib/owner/trainers": { getTrainers: async () => [] },
+    "@/app/lib/owner/trainers": { getTrainers: async () => state.trainers },
   }).default;
   const root = () => Page().props.children;
   const render = () => { const element = root(); return h.render(element.type, element.props); };
@@ -80,6 +80,18 @@ function paymentsFixture(search = "", response = query => ({ items: [{ id: query
   const summary = tree => find(tree, node => node.type === PaymentTotalsSummary);
   return { h, render, flush, filter, summary, queries, urls, state };
 }
+
+test("payment trainer filter excludes inactive trainers from the full trainer list", async () => {
+  const f = paymentsFixture();
+  f.state.trainers = [
+    { id: 1, fullName: "Adam Aktywny", status: "Active" },
+    { id: 2, fullName: "Tomasz Nieaktywny", status: "Inactive" },
+    { id: 3, fullName: "Jan Trener" },
+  ];
+  const tree = await f.flush();
+  assert.deepEqual(Array.from(f.filter(tree).props.trainerOptions, option => option.value), ["1", "3"]);
+  f.h.unmount();
+});
 
 test("receipt filter restores from the address, combines with status and resets page; clearing omits it", async () => {
   const f = paymentsFixture("hasReceipt=false&status=2&page=2");

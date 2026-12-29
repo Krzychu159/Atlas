@@ -31,6 +31,7 @@ import type { Client } from "@/app/lib/owner/clients";
 import type { Location } from "@/app/lib/owner/locations";
 import type { SessionRecurrence } from "@/app/lib/owner/sessions";
 import type { Trainer } from "@/app/lib/owner/trainers";
+import { OwnerRemoteSelect } from "../../components/OwnerRemoteSelect";
 import {
   getClientDisplayName,
   getSuggestedSessionTitle,
@@ -114,7 +115,7 @@ export default function SessionEditorModal({
       startAt: defaultStartAt,
       endAt: defaultEndAt,
       defaultLocationId,
-      trainers,
+      trainers: trainers.filter(trainer => trainer.status !== "Inactive"),
       locations,
       defaultTrainerId,
     });
@@ -189,7 +190,7 @@ export default function SessionEditorModal({
   const trainerSeries = trainerAccess && allowRecurringSessions && !session && repeat;
   const allTypeOptions = sessionTypeOptions.some(option => option.value === values.plannedSessionType) ? sessionTypeOptions : [...sessionTypeOptions, { value: values.plannedSessionType, label: userTrainingType(values.plannedSessionType, "Obecny rodzaj zajęć") }];
   const typeOptions = values.leadId ? allTypeOptions.filter(option => option.value === "Consultation") : trainerSeries ? allTypeOptions.filter(option => option.value !== "Group") : allTypeOptions;
-  const trainerOptions = trainers.map((trainer) => ({
+  const trainerOptions = trainers.filter(trainer => trainer.status !== "Inactive" || trainer.id === session?.trainerId).map((trainer) => ({
     value: String(trainer.id),
     label: trainer.fullName || `${trainer.firstName} ${trainer.lastName}`,
   }));
@@ -437,7 +438,7 @@ export default function SessionEditorModal({
               />
             </Field>
 
-            <Field label="Trener">
+            {trainerAccess ? <Field label="Trener">
               <CustomSelect
                 value={values.trainerId}
                 options={
@@ -447,7 +448,16 @@ export default function SessionEditorModal({
                 }
                 onChange={(value) => updateValue("trainerId", value)}
               />
-            </Field>
+            </Field> : <OwnerRemoteSelect
+              kind="trainers"
+              label="Trener"
+              value={values.trainerId}
+              initialName={values.trainerId === String(session?.trainerId) ? session?.trainerFullName || undefined : trainerOptions.find(trainer => trainer.value === values.trainerId)?.label}
+              locationId={selectedLocationId}
+              preserveInactiveTrainer={Boolean(session)}
+              allowAll={false}
+              onChange={value => updateValue("trainerId", value)}
+            />}
 
             <Field label="Lokalizacja">
               <CustomSelect

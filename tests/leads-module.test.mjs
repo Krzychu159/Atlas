@@ -235,6 +235,26 @@ test("the consultation editor starts with the selected contact; the trainer sees
   }
 });
 
+test("session edit preserves the assigned inactive trainer while new sessions default to an available trainer", () => {
+  for (const editing of [false, true]) {
+    const h = hooks();
+    const Editor = load("app/(app)/owner/schedule/components/SessionEditorModal.tsx", {
+      react: h.react, "@/app/lib/group-sessions": groups, "@/app/lib/user-messages": messages,
+      "../session-utils": utils, "../options": load("app/(app)/owner/schedule/options.ts"), "../client-utils": load("app/(app)/owner/schedule/client-utils.ts"),
+    }).default;
+    const tree = h.render(Editor, {
+      open: true, session: editing ? { ...session, trainerId: 7, trainerFullName: "Dotychczasowy trener" } : null,
+      anchorDate: new Date(session.startAt), trainers: [{ id: 7, fullName: "Dotychczasowy trener", status: "Inactive" }, { id: 3, fullName: "Aktywny trener", status: "Active" }],
+      defaultTrainerId: 7, locations: [{ id: 2, name: "Studio" }], clients: [], isSaving: false, onClose() {}, onSubmit() {},
+    });
+    const select = find(tree, node => node.props.kind === "trainers");
+    assert.equal(select.props.value, editing ? "7" : "3");
+    assert.equal(select.props.initialName, editing ? "Dotychczasowy trener" : "Aktywny trener");
+    assert.equal(select.props.preserveInactiveTrainer, editing);
+    h.unmount();
+  }
+});
+
 test("consultation picker pages across the studio, disables clients and explicitly detaches a person", async () => {
   const h = hooks(), queries = [], Contact = () => null;
   let value = "";

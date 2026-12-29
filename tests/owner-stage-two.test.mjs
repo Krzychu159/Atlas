@@ -239,7 +239,7 @@ test("schedule retains Outlook gate, cancels old dates, deduplicates local statu
     "@/app/lib/auth/current-user": { getCurrentUser: async () => ({ id: "1", email: "owner@atlas.test" }) },
     "@/app/lib/owner/location-filter": { useOwnerLocationFilter: () => ({ selectedLocationId: locationId }), matchesOwnerLocationId: (entity, id) => id === null || entity.locationIds?.includes(id) || entity.locationId === id },
     "@/app/lib/owner/outlook": { getOutlookStatus: () => outlook.promise },
-    "@/app/lib/owner/trainers": { getTrainers: async () => [{ id: 10, email: "owner@atlas.test", locationIds: [1] }] },
+    "@/app/lib/owner/trainers": { getTrainers: async () => [{ id: 9, userId: 1, email: "inactive@atlas.test", status: "Inactive", locationIds: [1] }, { id: 10, email: "owner@atlas.test", status: "Active", locationIds: [1] }] },
     "@/app/lib/owner/locations": { getLocations: async () => [] }, "@/app/lib/owner/clients": { getClients: async () => [] },
     "@/app/lib/owner/sessions": { getOwnerSessions: io.read("sessions"), getSession: io.read("detail") },
     "@/app/lib/session-corrections": { useSessionCorrectionRevision: () => 0 },
@@ -252,6 +252,10 @@ test("schedule retains Outlook gate, cancels old dates, deduplicates local statu
   outlook.resolve({ isConnected: true }); await settle(); render(); h.commit(); await settle();
   assert.equal(io.calls.length, 1);
   let tree = render(); const date = find(tree, node => typeof node.props.onDateChange === "function");
+  assert.deepEqual(Array.from(find(tree, node => typeof node.props.onTrainerFilterChange === "function").props.trainers, trainer => trainer.id), [10]);
+  const editor = find(tree, node => "defaultTrainerId" in node.props);
+  assert.equal(editor.props.defaultTrainerId, 10);
+  assert.deepEqual(Array.from(editor.props.trainers, trainer => trainer.id), [10]);
   date.props.onDateChange(new Date("2026-10-15T12:00:00Z")); render(); h.commit(); await settle();
   assert.equal(io.calls[0].signal.aborted, true);
   io.calls[1].resolve([{ id: 2 }]); await settle(); io.calls[0].resolve([{ id: 1 }]); await settle();

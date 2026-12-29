@@ -206,6 +206,51 @@ test("remote select retains the resolved name after its result disappears on ref
   h.unmount();
 });
 
+for (const preserveInactiveTrainer of [false, true]) {
+  test(`trainer dropdown hides inactive trainers with assignment preservation ${preserveInactiveTrainer}`, async () => {
+    const h = hooks(), queries = [];
+    h.react.useId = () => "trainer-filter";
+    const reader = load("app/(app)/owner/components/use-owner-read.ts", { react: h.react }, { setTimeout: h.window.setTimeout, clearTimeout: h.window.clearTimeout });
+    const { OwnerRemoteSelect } = load("app/(app)/owner/components/OwnerRemoteSelect.tsx", {
+      react: h.react,
+      "./use-owner-read": reader,
+      "@/app/lib/owner/filter-options": { getOwnerFilterOptions: async (query, signal) => {
+        queries.push({ query, signal });
+        return { clients: [], trainers: [{ id: 1, name: "Aktywny trener", status: "Active" }, { id: 7, name: "Przypisany trener", status: "Inactive", isSelected: true }, { id: 8, name: "Inny nieaktywny trener", status: "Inactive" }] };
+      } },
+    }, { document: { addEventListener() {}, removeEventListener() {} } });
+    const render = () => h.render(OwnerRemoteSelect, { kind: "trainers", label: "Trener", value: "7", preserveInactiveTrainer, initialName: "Przypisany trener", onChange() {} });
+    find(render(), node => node.type === "button").props.onClick();
+    render(); h.commit(); h.timers(); await settle();
+    const tree = render();
+    assert.ok(find(tree, node => node.type === "button" && node.props.children === "Aktywny trener"));
+    assert.equal(Boolean(find(tree, node => node.type === "button" && node.props.children === "Przypisany trener")), preserveInactiveTrainer);
+    assert.equal(find(tree, node => node.props.children === "Inny nieaktywny trener"), null);
+    assert.equal(queries.length, 1);
+    assert.equal(queries[0].query.selectedTrainerId, 7);
+    assert.equal(queries[0].query.limit, 20);
+    h.unmount();
+    assert.equal(queries[0].signal.aborted, true);
+  });
+}
+
+test("availability trainer filters exclude inactive trainers even when the schedule contains them", () => {
+  const h = hooks();
+  const Component = load("app/(app)/owner/schedule/components/availability/OwnerAvailabilityView.tsx", {
+    react: h.react,
+    "../../../components/use-owner-read": { useOwnerRead: key => ({ data: key === "availability-requests" ? [] : { trainers: [{ trainerId: 1, name: "Aktywny", weeks: [] }, { trainerId: 7, name: "Nieaktywny", weeks: [] }] }, loading: false }) },
+    "@/app/lib/availability-time": { studioToday: () => "2026-12-28", mondayOf: () => "2026-12-28" },
+    "../../date-utils": { toDateInputValue: () => "2026-12-28" },
+  }).OwnerAvailabilityView;
+  const tree = h.render(Component, { view: "day", anchorDate: new Date(), locationId: null, initialTrainerId: 7, availableTrainerIds: [1], locations: [], revision: 0 });
+  const strip = find(tree, node => "selectedIds" in node.props);
+  assert.deepEqual(Array.from(strip.props.trainers, trainer => trainer.trainerId), [1]);
+  assert.deepEqual(Array.from(strip.props.selectedIds), []);
+  const grid = find(tree, node => "days" in node.props && "trainers" in node.props);
+  assert.deepEqual(Array.from(grid.props.trainers, trainer => trainer.trainerId), [1]);
+  h.unmount();
+});
+
 test("trainer assignment validates only the selected trainer and ignores late data after closing", async () => {
   const h = hooks(), calls = [], changes = [], checking = [];
   const pending = deferred();

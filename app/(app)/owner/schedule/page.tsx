@@ -103,7 +103,7 @@ export default function SchedulePage() {
     const [trainers, locations, clients, currentUser] = await Promise.all([
       getTrainers(signal), getLocations(signal), getClients(signal), getCurrentUser().catch(() => null),
     ]);
-    const currentTrainer = trainers.find(trainer => String(trainer.userId) === currentUser?.id || trainer.email.toLowerCase() === currentUser?.email.toLowerCase());
+    const currentTrainer = trainers.find(trainer => trainer.status !== "Inactive" && (String(trainer.userId) === currentUser?.id || trainer.email.toLowerCase() === currentUser?.email.toLowerCase()));
     return { trainers, locations: locations.filter(item => item.isActive), clients, defaultTrainerId: currentTrainer?.id ?? null };
   }, []);
   const resources = useOwnerRead("schedule-resources", loadResources, "Nie udało się pobrać trenerów, klientów i lokalizacji.", 0, 0, connected);
@@ -137,10 +137,11 @@ export default function SchedulePage() {
   const scopedTrainers = useMemo(
     () =>
       trainers.filter((trainer) =>
-        matchesOwnerLocationId(trainer, selectedLocationId),
+        trainer.status !== "Inactive" && matchesOwnerLocationId(trainer, selectedLocationId),
       ),
     [selectedLocationId, trainers],
   );
+  const availableTrainerIds = useMemo(() => trainers.filter(trainer => trainer.status !== "Inactive").map(trainer => trainer.id), [trainers]);
   const scopedLocations = useMemo(
     () =>
       selectedLocationId
@@ -154,7 +155,7 @@ export default function SchedulePage() {
   }, []);
   const modalTrainers = useMemo(() => {
     const currentTrainer = trainers.find(
-      (trainer) => trainer.id === defaultTrainerId,
+      (trainer) => trainer.id === defaultTrainerId && trainer.status !== "Inactive",
     );
 
     if (!currentTrainer) return scopedTrainers;
@@ -544,6 +545,7 @@ export default function SchedulePage() {
             anchorDate={anchorDate}
             locationId={selectedLocationId}
             initialTrainerId={effectiveTrainerFilter ? Number(effectiveTrainerFilter) : null}
+            availableTrainerIds={availableTrainerIds}
             locations={scopedLocations}
             revision={availabilityRevision + calendarRevision}
             selfTrainerId={defaultTrainerId}

@@ -1,14 +1,14 @@
 "use client";
-import { useCallback, useEffect, useId, useRef, useState } from "react";
+import { useCallback, useEffect, useId, useMemo, useRef, useState } from "react";
 import { ChevronDown } from "lucide-react";
 import { getOwnerFilterOptions, type OwnerFilterOption } from "@/app/lib/owner/filter-options";
 import { useOwnerRead } from "./use-owner-read";
 const emptyOptions: OwnerFilterOption[] = [];
 
-export function OwnerRemoteSelect({ kind, value, onChange, label, locationId, initialName, allowAll = true, emptyLabel, className = "", trainerStatus, includeTrainerDetails = false }: {
+export function OwnerRemoteSelect({ kind, value, onChange, label, locationId, initialName, allowAll = true, emptyLabel, className = "", trainerStatus, includeTrainerDetails = false, preserveInactiveTrainer = false }: {
   kind: "clients" | "trainers"; value: string; onChange: (value: string) => void; label: string;
   locationId?: number | null; initialName?: string; allowAll?: boolean; emptyLabel?: string; className?: string;
-  trainerStatus?: string; includeTrainerDetails?: boolean;
+  trainerStatus?: string; includeTrainerDetails?: boolean; preserveInactiveTrainer?: boolean;
 }) {
   const id = useId();
   const root = useRef<HTMLDivElement>(null), input = useRef<HTMLInputElement>(null), trigger = useRef<HTMLButtonElement>(null);
@@ -19,7 +19,8 @@ export function OwnerRemoteSelect({ kind, value, onChange, label, locationId, in
     ...(kind === "clients" ? { selectedClientId: selectedId } : { selectedTrainerId: selectedId }),
   }, signal), [search, locationId, kind, selectedId, trainerStatus, includeTrainerDetails]);
   const list = useOwnerRead(JSON.stringify([search, locationId, kind, selectedId, trainerStatus, includeTrainerDetails]), load, "Nie udało się pobrać dostępnych osób.", 0, 250, open);
-  const options = list.data?.[kind] ?? emptyOptions;
+  const availableOptions = list.data?.[kind] ?? emptyOptions;
+  const options = useMemo(() => availableOptions.filter(option => kind !== "trainers" || option.status !== "Inactive" || (preserveInactiveTrainer && option.id === selectedId)), [availableOptions, kind, preserveInactiveTrainer, selectedId]);
   const chosen = options.find(option => String(option.id) === value) ?? (String(selected?.id) === value ? selected : null);
   const name = value === "all" || !value ? allowAll ? "Wszyscy" : emptyLabel ?? "Wybierz" : chosen?.name ?? initialName ?? `${kind === "clients" ? "Klient" : "Trener"} #${value}`;
   useEffect(() => {
