@@ -90,7 +90,8 @@ test("shell shows static logos only in BSworkout and retains the ATLAS platform 
     const atlas = renderToStaticMarkup(React.createElement(shell.AppShell, { role }, "screen"));
     const bsworkout = renderToStaticMarkup(React.createElement(shell.AppShell, { role, theme: "bsworkout" }, "screen"));
     assert.doesNotMatch(atlas, /logo_bsw/);
-    assert.match(atlas, />Status</);
+    if (role === "owner") assert.doesNotMatch(atlas, />Status</);
+    else assert.match(atlas, />Status</);
     assert.equal((bsworkout.match(/src="\/branding\/logo_bsw.png"/g) || []).length, 3); // footer, drawer, mobile topbar
     assert.equal((atlas.match(/class="atlas-mark /g) || []).length, 3);
     assert.equal((bsworkout.match(/class="atlas-mark /g) || []).length, 3);

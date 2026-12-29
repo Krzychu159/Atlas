@@ -24,27 +24,30 @@ export type NavItem = {
   href: string;
   icon: React.ComponentType<{ className?: string }>;
   mobileOnly?: boolean;
+  group?: "Studio" | "Finanse";
+  placement?: "footer";
 };
 
 export const navigationByRole: Record<AppRole, NavItem[]> = {
   owner: [
     { label: "Panel", href: "/owner", icon: LayoutDashboard },
-    { label: "Trenerzy", href: "/owner/trainers", icon: UserPen },
-    { label: "Klienci", href: "/owner/clients", icon: Users },
-    { label: "Leady", href: "/owner/leads", icon: UserPlus },
-    { label: "Grafik", href: "/owner/schedule", icon: CalendarDays },
-    { label: "Pakiety", href: "/owner/packages", icon: Wallet },
-    { label: "Płatności", href: "/owner/payments", icon: CreditCard },
-    { label: "Wydatki", href: "/owner/expenses", icon: HandCoins },
-    { label: "Prognoza VAT", href: "/owner/vat", icon: Calculator },
+    { label: "Grafik", href: "/owner/schedule", icon: CalendarDays, group: "Studio" },
+    { label: "Klienci", href: "/owner/clients", icon: Users, group: "Studio" },
+    { label: "Leady", href: "/owner/leads", icon: UserPlus, group: "Studio" },
+    { label: "Trenerzy", href: "/owner/trainers", icon: UserPen, group: "Studio" },
+    { label: "Pakiety", href: "/owner/packages", icon: Wallet, group: "Studio" },
+    { label: "Płatności", href: "/owner/payments", icon: CreditCard, group: "Finanse" },
+    { label: "Wydatki", href: "/owner/expenses", icon: HandCoins, group: "Finanse" },
+    { label: "Rozliczenia", href: "/owner/settlements", icon: ReceiptText, group: "Finanse" },
+    { label: "Prognoza VAT", href: "/owner/vat", icon: Calculator, group: "Finanse" },
     {
       label: "Statystyki",
       href: "/owner/statistics",
       icon: ChartNoAxesCombined,
+      group: "Finanse",
     },
-    { label: "Rozliczenia", href: "/owner/settlements", icon: ReceiptText },
-    { label: "Historia zmian", href: "/owner/activity-log", icon: History },
-    { label: "Ustawienia", href: "/owner/settings", icon: Settings },
+    { label: "Historia zmian", href: "/owner/activity-log", icon: History, placement: "footer" },
+    { label: "Ustawienia", href: "/owner/settings", icon: Settings, placement: "footer" },
     { label: "Powiadomienia", href: "/owner/notifications", icon: Bell, mobileOnly: true },
   ],
   trainer: [

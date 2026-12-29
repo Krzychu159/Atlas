@@ -42,6 +42,9 @@ export function AppShell({ children, role, theme = "atlas" }: AppShellProps) {
   const { user } = useCurrentUser();
   const subtitle = getRoleSubtitle(role);
   const navItems = navigationByRole[role];
+  const mainNavItems = navItems.filter(item => item.placement !== "footer");
+  const footerNavItems = navItems.filter(item => item.placement === "footer");
+  const isOwner = role === "owner";
   const [unreadCount, setUnreadCount] = useState(0);
   const drawerRef = useRef<HTMLElement>(null);
   const settingsHref = `/${role}/settings`;
@@ -148,15 +151,21 @@ export function AppShell({ children, role, theme = "atlas" }: AppShellProps) {
 
           <div className="min-h-0 flex-1 overflow-y-auto">
             <SidebarNav
-              items={navItems.filter(item => item.href !== settingsHref)}
+              items={mainNavItems.filter(item => item.href !== settingsHref)}
+              compact={isOwner}
               onNavigate={() => setMobileMenuOpen(false)}
             />
           </div>
 
           <div className="shrink-0 pt-3">
-            <Link href={settingsHref} prefetch={false} onClick={() => setMobileMenuOpen(false)} className="flex min-h-11 items-center gap-3 rounded-lg px-3 text-sm text-on-surface-variant hover:bg-surface-container">
-              <Settings size={20} /> Profil i ustawienia
-            </Link>
+            {footerNavItems.length > 0 ? (
+              <SidebarNav items={footerNavItems} compact={isOwner} label="Pozostałe strony" onNavigate={() => setMobileMenuOpen(false)} />
+            ) : null}
+            {!isOwner ? (
+              <Link href={settingsHref} prefetch={false} onClick={() => setMobileMenuOpen(false)} className="flex min-h-11 items-center gap-3 rounded-lg px-3 text-sm text-on-surface-variant hover:bg-surface-container">
+                <Settings size={20} /> Profil i ustawienia
+              </Link>
+            ) : null}
             <Link href="/logout" prefetch={false} onClick={() => setMobileMenuOpen(false)} className="mb-2 flex min-h-11 items-center gap-3 rounded-lg px-3 text-sm text-on-surface-variant hover:bg-surface-container">
               <LogOut size={20} /> Wyloguj się
             </Link>
@@ -179,22 +188,30 @@ export function AppShell({ children, role, theme = "atlas" }: AppShellProps) {
 
         <aside className="hidden md:block">
           <div className="sticky top-0 flex h-screen flex-col bg-surface-container-low px-4 py-4">
-            <Link href={`/${role}`} prefetch={false} aria-label="Atlas, strona główna" className="mb-10 mt-4 block rounded-lg px-2 pt-2 outline-offset-4">
+            <Link href={`/${role}`} prefetch={false} aria-label="Atlas, strona główna" className={`${isOwner ? "mb-6 mt-2" : "mb-10 mt-4"} block shrink-0 rounded-lg px-2 pt-2 outline-offset-4`}>
               <AtlasLogo subtitle={subtitle} />
             </Link>
 
             <div className="min-h-0 flex-1 overflow-y-auto">
-              <SidebarNav items={navItems} />
+              <SidebarNav items={mainNavItems} compact={isOwner} />
             </div>
 
-            <div className={`${theme === "bsworkout" ? "shrink-0 " : ""}px-3 pb-2 pt-6`}>
-              {theme === "bsworkout" ? <BsworkoutOrganizationPanel /> : <div className="rounded-xl bg-surface-container p-4 shadow-soft">
-                <p className="text-label text-on-surface-muted">Status</p>
-                <p className="mt-2 text-sm text-on-surface-variant">
-                  ATLAS
-                </p>
-              </div>}
-            </div>
+            {footerNavItems.length > 0 ? (
+              <div className="shrink-0 pt-3">
+                <SidebarNav items={footerNavItems} compact={isOwner} label="Pozostałe strony" />
+              </div>
+            ) : null}
+
+            {theme === "bsworkout" || !isOwner ? (
+              <div className={`shrink-0 px-3 pb-2 ${isOwner ? "pt-4" : "pt-6"}`}>
+                {theme === "bsworkout" ? <BsworkoutOrganizationPanel /> : <div className="rounded-xl bg-surface-container p-4 shadow-soft">
+                  <p className="text-label text-on-surface-muted">Status</p>
+                  <p className="mt-2 text-sm text-on-surface-variant">
+                    ATLAS
+                  </p>
+                </div>}
+              </div>
+            ) : null}
           </div>
         </aside>
 
