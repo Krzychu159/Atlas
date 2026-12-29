@@ -62,7 +62,7 @@ function MonthlyFinance({ data }: { data: MonthlyFinancePoint[] }) {
             </div>
           ))}
           <div className="flex gap-5 border-t border-white/5 pt-4 text-xs text-on-surface-muted">
-            <Legend color="bg-primary" label="Przychód netto" />
+            <Legend color="bg-primary" label="Przychód po prowizjach" />
             <Legend color="bg-warning" label="Koszty brutto" />
           </div>
         </div>

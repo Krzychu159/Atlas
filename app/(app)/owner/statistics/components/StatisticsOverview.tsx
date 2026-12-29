@@ -42,7 +42,7 @@ export default function StatisticsOverview({
   const result = operatingResult(operatingProfit);
   const cards = [
     {
-      label: "Przychód netto",
+      label: "Przychód po prowizjach",
       value: formatMoney(revenue.netAmount),
       meta: `Brutto ${formatMoney(revenue.grossAmount)}`,
       icon: <Landmark size={19} />,
@@ -56,7 +56,7 @@ export default function StatisticsOverview({
       tone: "warning",
     },
     {
-      label: "Zysk operacyjny netto",
+      label: "Wynik operacyjny po prowizjach",
       value: operatingProfit === null ? "—" : formatMoney(Math.abs(operatingProfit) < 0.005 ? 0 : operatingProfit),
       meta: result.meta,
       icon: <TrendingUp size={19} />,

@@ -36,6 +36,10 @@ export type CompanyExpense = {
   paidAt: string | null;
   netAmount: number;
   vatAmount: number;
+  vatRate?: number | null;
+  vatDeductionPercent?: number;
+  vatDeductionMonth?: string | null;
+  deductibleVatAmount?: number;
   grossAmount: number;
   currency: string;
   description: string | null;
@@ -72,6 +76,10 @@ export type ExpensePayload = {
   paidAt: string | null;
   netAmount: number;
   vatAmount: number;
+  vatRate?: number | null;
+  vatDeductionPercent?: number;
+  // On update: "" resets to the issue month; null leaves the saved month unchanged.
+  vatDeductionMonth?: string | null;
   grossAmount: number;
   currency: string;
   description: string | null;
@@ -166,8 +174,8 @@ export function getExpenses(query: ExpenseQuery, signal?: AbortSignal) {
   return backendGet<ExpensePagedResult>("expenses", query, signal);
 }
 
-export function getExpense(id: number) {
-  return backendGet<CompanyExpense>(`expenses/${id}`);
+export function getExpense(id: number, signal?: AbortSignal) {
+  return backendGet<CompanyExpense>(`expenses/${id}`, undefined, signal);
 }
 
 export function createExpense(payload: ExpensePayload) {

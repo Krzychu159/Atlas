@@ -1,6 +1,8 @@
 "use client";
 
 import { useCallback, useEffect, useState } from "react";
+import Link from "next/link";
+import { formatMonthValue } from "@/app/lib/formatters/month";
 import {
   Building2,
   CreditCard,
@@ -192,6 +194,11 @@ function CompanyCard({
               : null
           }
         />
+      </div>
+
+      <div className="mt-4 flex flex-wrap items-center justify-between gap-3 rounded-[var(--radius-lg)] bg-surface-container-lowest p-3">
+        <p className="text-xs leading-5 text-on-surface-muted">{entity.vatPayerFrom === undefined ? "Prognoza VAT i okres rozliczania firmy" : entity.vatPayerFrom ? `VAT od: ${formatMonthValue(entity.vatPayerFrom)}${entity.vatPayerUntil ? ` · do: ${formatMonthValue(entity.vatPayerUntil)}` : ""}` : "Firma nie ma ustawionego okresu rozliczania VAT"}</p>
+        <Link href={`/owner/vat?company=${entity.id}&settings=vat`} className="inline-flex min-h-10 items-center text-xs font-semibold text-primary-light hover:underline">Ustawienia VAT</Link>
       </div>
 
       {entity.bankAccountNumber || entity.termsUrl ? (

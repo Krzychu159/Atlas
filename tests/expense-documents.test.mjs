@@ -161,9 +161,14 @@ test("form retains the saved expense and queued files after upload failure, even
     uploadExpenseAttachment: async () => { calls.push(["upload"]); if (fail) { fail = false; throw new Error("Plik jest zbyt duży."); } return saved; },
   };
   const session = load("app/lib/owner/expense-save.ts", { "./expenses": services, "./expense-documents": helpers });
+  const month = load("app/lib/formatters/month.ts");
+  const vatUtils = load("app/lib/owner/vat-utils.ts", { "../formatters/month": month });
   const formModule = load("app/(app)/owner/expenses/components/ExpenseFormModal.tsx", {
     react: h.react, "@/app/lib/owner/expenses": services, "@/app/lib/owner/expense-save": session,
     "@/app/lib/owner/expense-errors": errors, "../expense-config": load("app/(app)/owner/expenses/expense-config.ts"),
+    "@/app/lib/owner/vat-utils": vatUtils,
+    "@/app/lib/formatters/month": month,
+    "@/app/lib/owner/expense-vat": load("app/lib/owner/expense-vat.ts", { "./vat-utils": vatUtils, "../formatters/month": month }),
     "@/app/(app)/owner/components/owner-toast": { showOwnerError: noop, showOwnerSuccess: noop },
   });
   const props = { open: true, expense: null, legalEntities: [{ id: 3, name: "Studio" }], locations: [],

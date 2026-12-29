@@ -14,6 +14,7 @@ import {
   Gift,
   Bell,
   History,
+  Calculator,
 } from "lucide-react";
 
 export type AppRole = "owner" | "trainer" | "client";
@@ -35,6 +36,7 @@ export const navigationByRole: Record<AppRole, NavItem[]> = {
     { label: "Pakiety", href: "/owner/packages", icon: Wallet },
     { label: "Płatności", href: "/owner/payments", icon: CreditCard },
     { label: "Wydatki", href: "/owner/expenses", icon: HandCoins },
+    { label: "Prognoza VAT", href: "/owner/vat", icon: Calculator },
     {
       label: "Statystyki",
       href: "/owner/statistics",

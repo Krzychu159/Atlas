@@ -16,6 +16,10 @@ export type LegalEntity = {
   termsUrl: string | null;
   termsPublishedAt: string | null;
   isActive: boolean;
+  // Read only here. VAT settings have a dedicated save operation.
+  vatPayerFrom?: string | null;
+  vatPayerUntil?: string | null;
+  vatOpeningCarryForward?: number;
   createdAt: string;
   updatedAt: string | null;
 };

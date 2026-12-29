@@ -37,6 +37,9 @@ import {
 import { createExpenseSaveSession } from "@/app/lib/owner/expense-save";
 import type { ExpenseDocumentDraft } from "@/app/lib/owner/expense-documents";
 import { getExpenseErrorMessage } from "@/app/lib/owner/expense-errors";
+import { expenseAmounts, expenseVatFields, previewDeductibleVat, suggestExpenseVat } from "@/app/lib/owner/expense-vat";
+import { VAT_RATES } from "@/app/lib/owner/vat-utils";
+import { formatMonthValue } from "@/app/lib/formatters/month";
 import { downloadFile } from "@/app/lib/download-file";
 import ExpenseDocuments from "./ExpenseDocuments";
 import {
@@ -64,6 +67,9 @@ type ExpenseForm = {
   amountMode: "net" | "gross";
   amount: string;
   vatRate: string;
+  vatAmount: string;
+  vatDeductionPercent: string;
+  vatDeductionMonth: string;
   currency: string;
   description: string;
   notes: string;
@@ -115,7 +121,7 @@ function ExpenseFormContent({
   const operationActive = useRef(false);
   const busy = isSaving || documentBusy;
 
-  const amounts = calculateAmounts(form.amount, form.vatRate, form.amountMode);
+  const amounts = expenseAmounts(form);
   const nipError = getNipError(form.vendorNip);
   const visibleLocations = locations.filter(
     (location) =>
@@ -392,35 +398,37 @@ function ExpenseFormContent({
                     </AmountModeButton>
                   </div>
 
-                  <div className="mt-4 grid gap-4 sm:grid-cols-[1fr_160px_120px]">
+                  <div className="mt-4 grid gap-4 sm:grid-cols-2">
                     <TextField
                       label={
                         form.amountMode === "net"
                           ? "Kwota netto"
                           : "Kwota brutto"
                       }
-                      type="number"
-                      min={0}
-                      step="0.01"
                       value={form.amount}
                       onChange={(amount) =>
-                        updateForm(setForm, "amount", amount)
+                        setForm(current => ({ ...current, amount, vatAmount: suggestExpenseVat(amount, current.vatRate, current.amountMode) ?? current.vatAmount }))
                       }
                       inputMode="decimal"
                       placeholder="0,00"
                     />
-                    <TextField
-                      label="Stawka VAT (%)"
-                      type="number"
-                      min={0}
-                      max={100}
-                      step="0.01"
+                    <SelectField
+                      label="Stawka VAT"
                       value={form.vatRate}
+                      options={[
+                        { value: "", label: "Bez jednej stawki / zwolnione", disabled: initialExpense?.vatRate != null },
+                        ...VAT_RATES.map(rate => ({ value: String(rate), label: `${rate}%` })),
+                      ]}
                       onChange={(vatRate) =>
-                        updateForm(setForm, "vatRate", vatRate)
+                        setForm(current => ({ ...current, vatRate, vatAmount: suggestExpenseVat(current.amount, vatRate, current.amountMode) ?? current.vatAmount }))
                       }
+                    />
+                    <TextField
+                      label="Kwota VAT z faktury"
+                      value={form.vatAmount}
+                      onChange={vatAmount => updateForm(setForm, "vatAmount", vatAmount)}
                       inputMode="decimal"
-                      placeholder="23"
+                      placeholder="0,00"
                     />
                     <TextField
                       label="Waluta"
@@ -431,26 +439,39 @@ function ExpenseFormContent({
                       maxLength={3}
                     />
                   </div>
+                  <p className="mt-3 text-xs leading-5 text-on-surface-muted">Kwota VAT powinna odpowiadać fakturze. Możesz ją poprawić, także gdy dokument obejmuje kilka stawek.</p>
+                  {initialExpense?.vatRate != null ? <p className="mt-2 text-xs leading-5 text-on-surface-muted">Zapisaną stawkę możesz zmienić. Usunięcie stawki z tego wydatku nie jest jeszcze dostępne.</p> : null}
                 </div>
 
                 <div className="mt-4 grid gap-3 sm:grid-cols-3">
                   <AmountSummary
                     label="Netto"
-                    value={amounts.netAmount}
+                    value={amounts?.netAmount ?? null}
                     currency={form.currency}
                   />
                   <AmountSummary
-                    label={`VAT ${formatVatRate(form.vatRate)}%`}
-                    value={amounts.vatAmount}
+                    label="VAT z faktury"
+                    value={amounts?.vatAmount ?? null}
                     currency={form.currency}
                   />
                   <AmountSummary
                     label="Brutto"
-                    value={amounts.grossAmount}
+                    value={amounts?.grossAmount ?? null}
                     currency={form.currency}
                     highlighted
                   />
                 </div>
+
+                <div className="mt-5 grid gap-4 sm:grid-cols-2">
+                  <SelectField label="Odliczenie VAT" value={form.vatDeductionPercent}
+                    options={[{ value: "100", label: "100% VAT" }, { value: "50", label: "50% VAT" }, { value: "0", label: "Bez odliczenia" }]}
+                    onChange={value => updateForm(setForm, "vatDeductionPercent", value)} />
+                  <TextField label="Miesiąc odliczenia (opcjonalnie)" type="month" value={form.vatDeductionMonth}
+                    onChange={value => updateForm(setForm, "vatDeductionMonth", value)} />
+                </div>
+                <p className="mt-3 text-xs leading-5 text-on-surface-muted">Domyślnie odliczenie obejmie miesiąc wystawienia faktury ({formatMonthValue(form.issueDate.slice(0, 7), "wybierz datę").toLocaleLowerCase("pl-PL")}). Jeśli faktura dotarła później, ustal miesiąc odliczenia z księgową.{form.isRecurring ? " Wybrany miesiąc dotyczy tylko tego wydatku i nie przeniesie się na pozostałe wydatki w serii." : ""}</p>
+                <div className="mt-3"><AmountSummary label="VAT do odliczenia" value={amounts ? previewDeductibleVat(amounts.vatAmount, form.vatDeductionPercent) : null} currency={form.currency} highlighted /></div>
+                <p className="mt-2 text-xs leading-5 text-on-surface-muted">Odliczenie trafi do prognozy tylko w miesiącu, w którym firma rozlicza VAT, i dla wydatku w PLN.</p>
 
                 {form.paymentStatus === "1" ? (
                   <DateInput
@@ -701,7 +722,7 @@ function AmountSummary({
   highlighted = false,
 }: {
   label: string;
-  value: number;
+  value: number | null;
   currency: string;
   highlighted?: boolean;
 }) {
@@ -714,7 +735,7 @@ function AmountSummary({
           highlighted ? "text-tertiary-light" : "text-on-surface",
         ].join(" ")}
       >
-        {formatMoney(value, currency || "PLN")}
+        {value === null ? "—" : formatMoney(value, currency || "PLN")}
       </p>
     </div>
   );
@@ -740,6 +761,9 @@ function createEmptyForm(
     amountMode: "net",
     amount: "",
     vatRate: "23",
+    vatAmount: "",
+    vatDeductionPercent: "100",
+    vatDeductionMonth: "",
     currency: "PLN",
     description: "",
     notes: "",
@@ -766,7 +790,10 @@ function toExpenseForm(expense: CompanyExpense): ExpenseForm {
     paidAt: toDateValue(expense.paidAt),
     amountMode: "net",
     amount: String(expense.netAmount ?? 0),
-    vatRate: inferVatRate(expense.netAmount, expense.vatAmount),
+    vatRate: expense.vatRate == null ? "" : String(expense.vatRate),
+    vatAmount: String(expense.vatAmount ?? 0),
+    vatDeductionPercent: String(expense.vatDeductionPercent ?? 100),
+    vatDeductionMonth: expense.vatDeductionMonth || "",
     currency: expense.currency || "PLN",
     description: expense.description || "",
     notes: expense.notes || "",
@@ -783,10 +810,8 @@ function toExpensePayload(
   expense: CompanyExpense | null,
 ): ExpensePayload | null {
   const legalEntityId = Number(form.legalEntityId);
-  const amount = Number(form.amount);
-  const vatRate = Number(form.vatRate);
   const occurrencesCount = Number(form.recurringOccurrencesCount);
-  const amounts = calculateAmounts(form.amount, form.vatRate, form.amountMode);
+  const vatFields = expenseVatFields(form, expense !== null);
 
   if (
     !Number.isInteger(legalEntityId) ||
@@ -794,13 +819,8 @@ function toExpensePayload(
     !form.vendorName.trim() ||
     !form.issueDate ||
     Boolean(getNipError(form.vendorNip)) ||
-    !form.amount.trim() ||
-    !Number.isFinite(amount) ||
-    amount < 0 ||
-    !form.vatRate.trim() ||
-    !Number.isFinite(vatRate) ||
-    vatRate < 0 ||
-    vatRate > 100 ||
+    !vatFields ||
+    (expense?.vatRate != null && vatFields.vatRate === null) ||
     (form.isRecurring &&
       form.recurrenceEndMode === "count" &&
       (!Number.isInteger(occurrencesCount) ||
@@ -825,9 +845,7 @@ function toExpensePayload(
     saleDate: form.saleDate || null,
     dueDate: form.dueDate || null,
     paidAt: form.paymentStatus === "1" ? form.paidAt || null : null,
-    netAmount: amounts.netAmount,
-    vatAmount: amounts.vatAmount,
-    grossAmount: amounts.grossAmount,
+    ...vatFields,
     currency: form.currency.trim().toUpperCase() || "PLN",
     description: nullableText(form.description),
     notes: nullableText(form.notes),
@@ -871,67 +889,23 @@ function nullableText(value: string) {
   return value.trim() || null;
 }
 
-function roundMoney(value: number) {
-  return Math.round((value + Number.EPSILON) * 100) / 100;
-}
-
-function calculateAmounts(
-  amountValue: string,
-  vatRateValue: string,
-  mode: ExpenseForm["amountMode"],
-) {
-  const amount = Math.max(0, Number(amountValue) || 0);
-  const vatRate = Math.max(0, Number(vatRateValue) || 0);
-
-  if (mode === "gross") {
-    const grossAmount = roundMoney(amount);
-    const netAmount = roundMoney(grossAmount / (1 + vatRate / 100));
-    return {
-      netAmount,
-      vatAmount: roundMoney(grossAmount - netAmount),
-      grossAmount,
-    };
-  }
-
-  const netAmount = roundMoney(amount);
-  const vatAmount = roundMoney(netAmount * (vatRate / 100));
-  return {
-    netAmount,
-    vatAmount,
-    grossAmount: roundMoney(netAmount + vatAmount),
-  };
-}
-
 function changeAmountMode(
   setter: React.Dispatch<React.SetStateAction<ExpenseForm>>,
   mode: ExpenseForm["amountMode"],
 ) {
   setter((current) => {
     if (current.amountMode === mode) return current;
-    const amounts = calculateAmounts(
-      current.amount,
-      current.vatRate,
-      current.amountMode,
-    );
+    const amounts = expenseAmounts(current);
+    if (!amounts && current.amount) return current;
 
     return {
       ...current,
       amountMode: mode,
-      amount: current.amount
+      amount: amounts
         ? String(mode === "net" ? amounts.netAmount : amounts.grossAmount)
         : "",
     };
   });
-}
-
-function inferVatRate(netAmount: number, vatAmount: number) {
-  if (!netAmount || !vatAmount) return vatAmount ? "23" : "0";
-  return String(roundMoney((vatAmount / netAmount) * 100));
-}
-
-function formatVatRate(value: string) {
-  const rate = Number(value);
-  return Number.isFinite(rate) ? rate : 0;
 }
 
 function getNipError(value: string) {
